@@ -10,6 +10,6 @@
   "capabilities": ["settings", "audio.play", "volume.set", "device.state"],
   "settings": {"fields": [
     {"key": "server", "label": "Lyrion server (address)", "type": "string", "max": 100},
-    {"key": "name", "label": "Player name (empty: the device's name)", "type": "string", "max": 60}
+    {"key": "name", "label": "Player name", "type": "string", "max": 60}
   ]}
 }
