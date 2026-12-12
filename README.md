@@ -68,7 +68,7 @@ Once the add-on is in the catalog: open `http://DEVICE:8181/setup` (`DEVICE` is 
 For now. This skips the catalog's signature and consent card. You need root SSH access to the device.
 
 1. Download `techo5-squeezelite.tar.gz` from the
-   [latest release](https://github.com/gitze/techo5-squeezelite/releases/latest).
+   newest entry on the [releases page](https://github.com/gitze/techo5-squeezelite/releases).
 2. Unpack it on the device and reboot:
 
    ```sh
