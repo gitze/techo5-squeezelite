@@ -444,6 +444,8 @@ type Device struct {
 	// Family is "show", "spot" or "dot"; Board the model's board ("cronos", "rook" and the rest).
 	Family string `json:"family"`
 	Board  string `json:"board,omitempty"`
+	// Name is the one the device goes by; a TECHO5 before techo5#979 leaves it out.
+	Name string `json:"name,omitempty"`
 	// Width and Height are the screen's, in pixels; 0 on a device without one.
 	Width  int `json:"width"`
 	Height int `json:"height"`

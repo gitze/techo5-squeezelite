@@ -88,7 +88,7 @@ On the setup page, **System → Add-ons**, open the add-on's settings:
 | Setting | What to enter |
 |---|---|
 | **Lyrion server** | The server's address, for example `192.168.1.10`, without a port. Set it: left empty, `squeezelite` searches the network, but volume changes on the device then do not reach the server. |
-| **Player name** | How the player is listed on the server, for example `Kitchen`. Empty: `TECHO5` plus the end of the Wi-Fi MAC address. |
+| **Player name** | How the player is listed on the server, for example `Kitchen`. Empty: the device's name; on a TECHO5 that does not tell add-ons its name ([issue #979](https://github.com/HuskerMinion/techo5/issues/979)), `TECHO5` plus the end of the Wi-Fi MAC address. |
 
 Saving restarts the player; no reboot is needed.
 
@@ -149,7 +149,7 @@ repository, a build provenance attestation.
 
 - `main.go` starts squeezelite with the settings; `volume.go` keeps the two volumes together.
 - `squeezelite/` holds the patches (output to TECHO5's audio socket, mute by signal), the build and its test.
-- `third_party/echod/` holds the TECHO5 add-on API as of the two changes above; it goes away once they are
+- `third_party/echod/` holds the TECHO5 add-on API as of the two changes above plus the device name (#979); it goes away once they are
   released.
 
 Licenses: see `LICENSE` and `NOTICE`.

@@ -26,10 +26,17 @@ func TestSettingsWinOverTheInstalled(t *testing.T) {
 	}
 }
 
-func TestDefaultNameTellsDevicesApart(t *testing.T) {
-	for mac, want := range map[string]string{"02:00:00:ab:cd:ef": "TECHO5 abcdef", "": "TECHO5"} {
-		if got := defaultName(mac); got != want {
-			t.Errorf("%q: %q, want %q", mac, got, want)
+func TestDefaultName(t *testing.T) {
+	for _, c := range []struct{ device, mac, want string }{
+		{"Echo dot2a", "02:00:00:ab:cd:ef", "Echo dot2a"},
+		{"", "02:00:00:ab:cd:ef", "TECHO5 abcdef"},
+		{"", "", "TECHO5"},
+	} {
+		if got := defaultName(c.device, c.mac); got != c.want {
+			t.Errorf("%q %q: %q, want %q", c.device, c.mac, got, c.want)
 		}
+	}
+	if a := args(map[string]any{"name": "Kitchen"}, "", "Echo dot2a", ""); a[len(a)-1] != "Kitchen" {
+		t.Errorf("a name that is set wins: %v", a)
 	}
 }

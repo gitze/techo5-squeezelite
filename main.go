@@ -49,8 +49,12 @@ func args(values map[string]any, server, name, mac string) []string {
 	return a
 }
 
-// defaultName tells devices apart in the server's player list until a name is set.
-func defaultName(mac string) string {
+// defaultName is the device's own name; a TECHO5 that does not say it gets one that tells devices apart in
+// the server's player list.
+func defaultName(device, mac string) string {
+	if device != "" {
+		return device
+	}
 	if h := strings.ReplaceAll(mac, ":", ""); len(h) == 12 {
 		return "TECHO5 " + h[6:]
 	}
@@ -93,7 +97,7 @@ func main() {
 		mac = i.HardwareAddr.String()
 	}
 	if *name == "" {
-		*name = defaultName(mac)
+		*name = defaultName(c.Welcome().Device.Name, mac)
 	}
 
 	values := c.Welcome().Settings
