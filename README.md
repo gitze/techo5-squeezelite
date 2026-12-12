@@ -22,7 +22,7 @@ that has both.
 | Setting | Meaning |
 |---|---|
 | Lyrion server | Address of the server. Set it: empty, squeezelite searches the network, but the volume then only goes from server to device. |
-| Player name | Empty: `TECHO5` plus the end of the Wi-Fi MAC address. |
+| Player name | Empty: the device's name, as its Home Assistant API announces it (`Echo dot2a` becomes `echo dot2a`). If that cannot be read: `TECHO5` plus the end of the Wi-Fi MAC address. |
 
 Limits: the server's web port must be 9000, without a password.
 

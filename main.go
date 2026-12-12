@@ -50,7 +50,38 @@ func args(values map[string]any, server, name, mac string) []string {
 	return a
 }
 
-// defaultName tells devices apart in the server's player list until a name is set.
+// esphomeAPI is the device's own API for Home Assistant.
+const esphomeAPI = "127.0.0.1:6053"
+
+// deviceName is the device's name as its API greets with it, before any key: "echo-dot2a" for «Echo dot2a».
+// The add-on API does not say it. "" where it cannot be read.
+func deviceName(addr string) string {
+	c, err := net.DialTimeout("tcp", addr, 3*time.Second)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = c.Close() }()
+	_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := c.Write([]byte{1, 0, 0}); err != nil { // the encrypted API's empty hello
+		return ""
+	}
+	var head [3]byte
+	if _, err := io.ReadFull(c, head[:]); err != nil || head[0] != 1 {
+		return ""
+	}
+	b := make([]byte, int(head[1])<<8|int(head[2]))
+	if _, err := io.ReadFull(c, b); err != nil {
+		return ""
+	}
+	// The chosen protocol (1), the name, NUL, the MAC, NUL.
+	name, _, ok := strings.Cut(string(b), "\x00")
+	if !ok || len(name) < 2 || name[0] != 1 {
+		return ""
+	}
+	return strings.ReplaceAll(name[1:], "-", " ")
+}
+
+// defaultName tells devices apart in the server's player list where the device's name cannot be read.
 func defaultName(mac string) string {
 	if h := strings.ReplaceAll(mac, ":", ""); len(h) == 12 {
 		return "TECHO5 " + h[6:]
@@ -97,6 +128,12 @@ func main() {
 	mac := ""
 	if i, err := net.InterfaceByName("wlan0"); err == nil {
 		mac = i.HardwareAddr.String()
+	}
+	for i := 0; *name == "" && i < 3; i++ { // the API may not listen yet right after boot
+		if i > 0 {
+			time.Sleep(time.Second)
+		}
+		*name = deviceName(esphomeAPI)
 	}
 	if *name == "" {
 		*name = defaultName(mac)
