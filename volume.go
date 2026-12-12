@@ -170,7 +170,6 @@ func (b *bridge) softMute(on bool) {
 // applyServer gives the device the server's volume and mute, unless it is what the bridge itself set on the
 // server a moment ago. A volume of 0 is the lowest step, not a mute (as volume.set says).
 func (b *bridge) applyServer(percent int, muted bool) {
-	log.Printf("server: volume %d%%, muted %v", percent, muted)
 	if b.pushedVol >= 0 && time.Since(b.pushedAt) < 3*time.Second && muted == b.pushedMut && abs(percent-b.pushedVol) <= 1 {
 		b.pushedVol = -1
 		return // the server saying back what the device told it
@@ -183,12 +182,20 @@ func (b *bridge) applyServer(percent int, muted bool) {
 	level := stepLevel(step)
 	off := false // a volume or an unmute at the server also ends a mute at the device
 	exp := float64(step) / deviceSteps
-	b.expVol, b.expMuted = &exp, &off
 	b.pushedVol = -1
-	if err := b.set(addonapi.VolumeSet{Level: &level, Muted: &off}); err != nil {
-		b.expVol, b.expMuted = nil, nil
-		log.Print("volume.set: ", err)
-		return
+	// The device saves its volume to flash, so it is set only when it differs from what the device has, or
+	// from what it was last told and has not said yet.
+	has, muteNow := b.lastVol, b.lastMuted
+	if b.expVol != nil {
+		has, muteNow = *b.expVol, *b.expMuted
+	}
+	if !b.seen || muteNow || math.Abs(has-exp) >= volEps {
+		b.expVol, b.expMuted = &exp, &off
+		if err := b.set(addonapi.VolumeSet{Level: &level, Muted: &off}); err != nil {
+			b.expVol, b.expMuted = nil, nil
+			log.Print("volume.set: ", err)
+			return
+		}
 	}
 	if p := stepPercent(step); p != percent { // both sides then say the same percent
 		b.pushedVol, b.pushedMut, b.pushedAt = p, false, time.Now()
@@ -202,7 +209,6 @@ func (b *bridge) applyServer(percent int, muted bool) {
 func (b *bridge) fromDevice(st addonapi.DeviceState) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	log.Printf("device: volume %.3f, speaker muted %v", st.Volume, st.SpeakerMuted)
 	first := !b.seen
 	muteChanged := !b.seen || st.SpeakerMuted != b.lastMuted
 	// A muted speaker says volume 0, and so does the unmute that ends it (measured on a Dot 2 through
@@ -243,7 +249,6 @@ func abs(n int) int { return max(n, -n) }
 // shortcut: port 9000 is fixed, no login; give it a setting when a server uses another or a password.
 func (b *bridge) rpc(volume *int, muting *bool) {
 	call := func(cmd ...any) {
-		log.Print("server: ", cmd)
 		body, _ := json.Marshal(map[string]any{"id": 1, "method": "slim.request", "params": []any{b.mac, cmd}})
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -253,9 +258,7 @@ func (b *bridge) rpc(volume *int, muting *bool) {
 			log.Print("server volume: ", err)
 			return
 		}
-		out, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		resp.Body.Close()
-		log.Printf("server: %s %s", resp.Status, out)
 		if resp.StatusCode != http.StatusOK {
 			log.Print("server volume: ", resp.Status)
 		}

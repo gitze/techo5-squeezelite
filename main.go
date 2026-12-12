@@ -13,7 +13,6 @@ import (
 	"bufio"
 	"context"
 	"flag"
-	"io"
 	"log"
 	"net"
 	"os"
@@ -78,11 +77,6 @@ func main() {
 	name := flag.String("name", "", "the player's name when none is set")
 	flag.Parse()
 	log.SetFlags(log.Ltime)
-	// The device keeps only the last words of an add-on's output; the volume's trail goes to a file of its
-	// own in the add-on's state, started afresh each run.
-	if f, err := os.Create(filepath.Join(os.Getenv("TECHO5_ADDON_STATE"), "addon.log")); err == nil {
-		log.SetOutput(io.MultiWriter(os.Stderr, f))
-	}
 
 	prog, err := load(filepath.Join(os.Getenv("TECHO5_ADDON_BIN"), "player"))
 	if err != nil {

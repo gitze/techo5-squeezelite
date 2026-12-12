@@ -1,30 +1,135 @@
 # techo5-squeezelite
 
 A [squeezelite](https://github.com/ralph-irving/squeezelite) add-on for
-[TECHO5](https://github.com/HuskerMinion/techo5): a TECHO5 Dot (Echo 2, Echo Dot) shows up as a player in
-[Lyrion Music Server](https://lyrion.org) and plays in sync with other players.
+[TECHO5](https://github.com/HuskerMinion/techo5). It turns a TECHO5 device into a player of your
+[Lyrion Music Server](https://lyrion.org) (formerly Logitech Media Server, "Squeezebox server"), which can
+play in sync with your other players.
 
-**Status: not installable from the add-on catalog yet.** It needs two add-on capabilities that are not in a
-TECHO5 release: `audio.play` ([PR #963](https://github.com/HuskerMinion/techo5/pull/963)) and `volume.set`
+**Status: not in the add-on catalog yet.** It needs two add-on capabilities that no TECHO5 release has:
+`audio.play` ([PR #963](https://github.com/HuskerMinion/techo5/pull/963)) and `volume.set`
 ([issue #965](https://github.com/HuskerMinion/techo5/issues/965)). Until then it runs only on a TECHO5 build
-that has both.
+that has both, [installed by hand](#install-by-hand).
 
-## What it does
+- [How it works](#how-it-works)
+- [What you need](#what-you-need)
+- [Set up Lyrion](#set-up-lyrion)
+- [Install](#install-from-the-setup-page)
+- [Set up the add-on](#set-up-the-add-on)
+- [Use it](#use-it)
+- [If something does not work](#if-something-does-not-work)
+- [Known limits](#known-limits)
+- [What it uses: network, storage, rights](#what-it-uses-network-storage-rights)
+- [Build](#build)
 
-- **Music.** squeezelite takes the stream from the server and hands the audio to TECHO5. It holds the
-  speaker only while something plays.
-- **One volume.** Lyrion's volume and the device's are the same value, whichever side changes it (the device
-  has 30 steps, so the value settles on the nearest one).
-- **Mute** in Lyrion mutes the music only; the device still talks.
+## How it works
 
-## Settings
+```
+Lyrion Music Server ──slimproto, TCP 3483──> squeezelite ──audio.sock──> TECHO5 ──> speaker
+        │            <─audio stream, 9000──      │
+        └──── volume and mute, JSON-RPC 9000 ──> add-on ──volume.set / device.state── TECHO5
+```
 
-| Setting | Meaning |
+- The add-on's program starts `squeezelite` with your settings and starts it again if you change them.
+- **Music.** The server tells the player what to play; `squeezelite` fetches the stream, decodes it and hands
+  48 kHz audio to TECHO5. It holds the speaker only while something plays.
+- **One volume.** The server's volume and the device's are the same value, whichever side changes it: the
+  server's slider, the device's buttons, its screen, Home Assistant or voice. The device has 30 steps, so the
+  value settles on the nearest one (22 % on the server becomes 23 %, for example).
+- **Mute** in Lyrion mutes the music only; the device still talks. Changing the volume on either side ends it.
+- The voice assistant keeps working: the wake word is heard during music, and the music is turned down while
+  it answers.
+
+## What you need
+
+- A TECHO5 **Dot** build (Echo Dot 2, Echo 2, Echo Dot 5) with `audio.play` and `volume.set`. Not tried on
+  other devices.
+- A Lyrion Music Server on your network. See [lyrion.org](https://lyrion.org) for installing it.
+
+## Set up Lyrion
+
+A fresh Lyrion server works as it is. Check these if you changed its settings:
+
+| Where in the server's web page (`http://SERVER:9000`) | Setting |
 |---|---|
-| Lyrion server | Address of the server. Set it: empty, squeezelite searches the network, but the volume then only goes from server to device. |
-| Player name | Empty: `TECHO5` plus the end of the Wi-Fi MAC address. |
+| Settings → Security → Password Protection | **Off.** With a password, volume changes made on the device do not reach the server. |
+| Settings → Web Server Port Number | **9000.** The add-on uses no other port for volume and mute. |
+| Settings → Player → *this player* → Audio → Volume Control | Leave the volume **adjustable**. Do not fix it at 100 %: the device follows the server's volume and can jump to full. |
 
-Limits: the server's web port must be 9000, without a password.
+A firewall between the device and the server must let the device reach **TCP 3483**, **TCP 9000** and, to find
+the server by itself, **UDP 3483** (broadcast, same network only).
+
+## Install from the setup page
+
+Once the add-on is in the catalog: open `http://DEVICE:8181/setup` (`DEVICE` is the device's address), go to
+**System → Add-ons**, and install **Squeezelite**. The page shows what it asks for before you agree.
+
+## Install by hand
+
+For now. This skips the catalog's signature and consent card. You need root SSH access to the device.
+
+1. Download `techo5-squeezelite.tar.gz` from the
+   [latest release](https://github.com/gitze/techo5-squeezelite/releases/latest).
+2. Unpack it on the device and reboot:
+
+   ```sh
+   ssh root@DEVICE 'mkdir -p /data/techo5-addons && tar xzf - -C /data/techo5-addons && reboot' < techo5-squeezelite.tar.gz
+   ```
+
+Only one squeezelite add-on may be installed: remove the folder of an older one from `/data/techo5-addons`
+before the reboot. To remove this one, delete `/data/techo5-addons/techo5-squeezelite` and reboot.
+
+The other files of a release (`techo5-squeezelite-arm`, `player`, `addon.json`) are what the catalog will
+download; you don't need them for this.
+
+## Set up the add-on
+
+On the setup page, **System → Add-ons**, open the add-on's settings:
+
+| Setting | What to enter |
+|---|---|
+| **Lyrion server** | The server's address, for example `192.168.1.10`, without a port. Set it: left empty, `squeezelite` searches the network, but volume changes on the device then do not reach the server. |
+| **Player name** | How the player is listed on the server, for example `Kitchen`. Empty: `TECHO5` plus the end of the Wi-Fi MAC address. |
+
+Saving restarts the player; no reboot is needed.
+
+## Use it
+
+1. Open the server's web page (`http://SERVER:9000`). The new player is in the list of players.
+2. Choose it, then play something.
+3. **Play in several rooms:** in the player's menu, choose **Synchronize** and pick the other players. If one of
+   them is audibly ahead or behind, change **Player Audio Delay (ms)** in that player's settings until they
+   are together.
+
+The server's apps (and Home Assistant's Lyrion/Squeezebox integration) see it as any other player.
+
+## If something does not work
+
+| What you see | Check |
+|---|---|
+| The player is not listed | The server address in the settings; a firewall on TCP 3483; with no address set, that device and server are on the same network. |
+| It is listed but stays silent | The volume on the server or device; that Lyrion's mute is off; that no other add-on holds the speaker. |
+| The server's volume works, the device's buttons do not reach the server | The server address is set; port 9000; no password. |
+| The device goes to full volume | Volume Control of this player is fixed at 100 % (see [Set up Lyrion](#set-up-lyrion)). |
+| Rooms echo when synchronized | **Player Audio Delay (ms)**, see [Use it](#use-it). |
+
+The add-on's card on the setup page shows the last lines it printed, which name what failed (the server not
+answering, `volume.set` refused).
+
+## Known limits
+
+- The server's web port must be 9000, without a password.
+- The player does not report its output delay to the server, so synchronized rooms may need the delay set by
+  hand.
+- The device's quiet hours may hold the volume down; this has not been tried with the add-on.
+
+## What it uses: network, storage, rights
+
+- **Network:** only your Lyrion server (TCP 3483, port 9000, UDP 3483 broadcast to find it), and the address
+  of a stream if the server tells the player to fetch it directly (internet radio, for example). It opens no
+  port of its own, sends no telemetry and downloads no code.
+- **Storage:** it writes nothing of its own to flash. TECHO5 saves the two settings, and the device's volume
+  when it changes; the add-on sets the volume only when it differs.
+- **Rights:** no root. It asks for `settings`, `audio.play`, `volume.set` and `device.state`.
 
 ## Build
 
@@ -35,36 +140,16 @@ Limits: the server's web port must be 9000, without a password.
 Needs Linux, Go, zig 0.17.1 and a static apk (`apk-tools-static`). The result is in `bin/`.
 
 ```sh
+go test ./...
 python3 squeezelite/test-squeezelite.py --addon qemu-arm bin/player
 ```
 
-## Install by hand
-
-The device's setup page installs only from the signed catalog, so for now the add-on is unpacked over SSH.
-This skips the catalog's signature and consent card. You need a TECHO5 build with `audio.play` and
-`volume.set` (see Status above) and root SSH access to the device.
-
-1. Download `techo5-squeezelite.tar.gz` from the
-   [latest release](https://github.com/gitze/techo5-squeezelite/releases/latest).
-2. Unpack it on the device and reboot (`DEVICE` is its address):
-
-   ```sh
-   ssh root@DEVICE 'mkdir -p /data/techo5-addons && tar xzf - -C /data/techo5-addons && reboot' < techo5-squeezelite.tar.gz
-   ```
-
-3. Open `http://DEVICE:8181/setup`, find the add-on on the Add-ons card and set **Lyrion server**.
-
-Only one squeezelite add-on may be installed: remove the folder of an older one from
-`/data/techo5-addons` before the reboot. To remove this one, delete `/data/techo5-addons/techo5-squeezelite`
-and reboot.
-
-The other files of a release (`techo5-squeezelite-arm`, `player`, `addon.json`) are what the catalog will
-download; you don't need them for this.
-
-## Source layout
+A `vX.Y.Z` tag that matches `addon.json` makes CI build a draft release with `SHA256SUMS` and, for the public
+repository, a build provenance attestation.
 
 - `main.go` starts squeezelite with the settings; `volume.go` keeps the two volumes together.
 - `squeezelite/` holds the patches (output to TECHO5's audio socket, mute by signal), the build and its test.
-- `third_party/echod/` holds the TECHO5 add-on API as of the two changes above; it goes away once they are released.
+- `third_party/echod/` holds the TECHO5 add-on API as of the two changes above; it goes away once they are
+  released.
 
 Licenses: see `LICENSE` and `NOTICE`.

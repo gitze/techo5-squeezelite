@@ -1,6 +1,6 @@
 {
   "id": "techo5-squeezelite",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "command": ["techo5-squeezelite"],
   "files": ["player"],
   "ports": [],

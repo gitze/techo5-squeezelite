@@ -11,7 +11,7 @@ import (
 
 func serverGain(percent int) uint32 { return lyrionGain(percent) }
 
-// The gains Lyrion was seen to send a Squeezelite player (addon.log, 2026-12-11).
+// The gains Lyrion was seen to send a Squeezelite player (2026-12-11).
 func TestLyrionGainsAsMeasured(t *testing.T) {
 	for p, g := range map[int]uint32{10: 72, 20: 395, 25: 926, 40: 2048, 80: 20992} {
 		if got := lyrionGain(p); got != g {
@@ -148,7 +148,7 @@ func TestDeviceStateIsRoundedToTwoDecimals(t *testing.T) {
 // A fade is a run of gains; the device gets the server's own volume once, and a volume of 0 is no mute.
 func TestFadeIsReadAsTheServersVolume(t *testing.T) {
 	b, c := newTest()
-	b.settle = 20 * time.Millisecond
+	b.settle, b.lastVol = 20*time.Millisecond, 0.3
 	b.query = func() (int, bool, error) { return 50, false, nil }
 	for _, p := range []int{41, 26, 10, 2} {
 		b.fromServer(serverGain(p))
@@ -159,6 +159,24 @@ func TestFadeIsReadAsTheServersVolume(t *testing.T) {
 	defer b.mu.Unlock()
 	if len(c.set) != 1 || *c.set[0].Level != 50 || *c.set[0].Muted {
 		t.Errorf("set %+v", c.set)
+	}
+}
+
+// The device writes its volume to flash: it is set only when it would change.
+func TestSameVolumeIsNotSetAgain(t *testing.T) {
+	b, c := newTest() // volume 0.5
+	b.fromServer(serverGain(50))
+	if len(c.set) != 0 {
+		t.Fatalf("set what the device already had: %+v", c.set)
+	}
+	b.fromServer(serverGain(70))
+	b.fromServer(serverGain(70)) // before the device has said so
+	if len(c.set) != 1 {
+		t.Fatalf("set %+v", c.set)
+	}
+	b.fromServer(serverGain(50)) // back, while the device still says 0.5
+	if len(c.set) != 2 {
+		t.Errorf("the way back was skipped: %+v", c.set)
 	}
 }
 
