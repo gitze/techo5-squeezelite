@@ -40,12 +40,26 @@ python3 squeezelite/test-squeezelite.py --addon qemu-arm bin/player
 
 ## Install by hand
 
-```sh
-python3 tools/pack.py addon.tar.gz SERVER NAME
-```
+The device's setup page installs only from the signed catalog, so for now the add-on is unpacked over SSH.
+This skips the catalog's signature and consent card. You need a TECHO5 build with `audio.play` and
+`volume.set` (see Status above) and root SSH access to the device.
 
-Copy `addon.tar.gz` to the device, unpack it as root into `/data/techo5-addons` and reboot. This skips the
-catalog's signature and consent card.
+1. Download `techo5-squeezelite.tar.gz` from the
+   [latest release](https://github.com/gitze/techo5-squeezelite/releases/latest).
+2. Unpack it on the device and reboot (`DEVICE` is its address):
+
+   ```sh
+   ssh root@DEVICE 'mkdir -p /data/techo5-addons && tar xzf - -C /data/techo5-addons && reboot' < techo5-squeezelite.tar.gz
+   ```
+
+3. Open `http://DEVICE:8181/setup`, find the add-on on the Add-ons card and set **Lyrion server**.
+
+Only one squeezelite add-on may be installed: remove the folder of an older one from
+`/data/techo5-addons` before the reboot. To remove this one, delete `/data/techo5-addons/techo5-squeezelite`
+and reboot.
+
+The other files of a release (`techo5-squeezelite-arm`, `player`, `addon.json`) are what the catalog will
+download; you don't need them for this.
 
 ## Source layout
 
