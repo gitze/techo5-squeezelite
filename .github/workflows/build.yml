@@ -1,0 +1,72 @@
+# Tests every push and pull request and builds both binaries. A vX.Y.Z tag also opens a draft release with
+# them, attested (Sigstore) once the repository is public.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.27'
+
+      - name: Vet and test
+        run: |
+          test -z "$(gofmt -l *.go)" || { gofmt -l *.go; exit 1; }
+          go vet ./...
+          go test -race ./...
+
+      - name: Tools for squeezelite
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq ffmpeg qemu-user
+          curl -fsSL -o /tmp/zig.tar.xz https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+          echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  /tmp/zig.tar.xz" | sha256sum -c -
+          mkdir -p "$HOME/zig" && tar -xf /tmp/zig.tar.xz -C "$HOME/zig"
+          docker run --rm -v "$HOME:/out" alpine:3.24 sh -c 'apk add -q apk-tools-static && cp /sbin/apk.static /out/apk.static'
+
+      - name: Build
+        run: |
+          export APK="$HOME/apk.static"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then VERSION="$GITHUB_REF_NAME" ./build.sh; else ./build.sh; fi
+
+      - name: Test squeezelite
+        run: python3 squeezelite/test-squeezelite.py --addon qemu-arm bin/player
+
+      - name: Attest build provenance
+        if: startsWith(github.ref, 'refs/tags/v') && !github.event.repository.private
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            bin/techo5-squeezelite-arm
+            bin/player
+            bin/addon.json
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: techo5-squeezelite-${{ github.sha }}
+          path: bin/
+
+      - name: Draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --title "techo5-squeezelite $GITHUB_REF_NAME" \
+            --notes "Notes to come." bin/techo5-squeezelite-arm bin/player bin/addon.json bin/SHA256SUMS

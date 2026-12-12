@@ -1,0 +1,207 @@
+--- a/output_stdout.c
++++ b/output_stdout.c
+@@ -23,6 +23,11 @@
+ 
+ #include "squeezelite.h"
+ 
++#include <fcntl.h>
++#include <sys/ioctl.h>
++#include <sys/socket.h>
++#include <sys/un.h>
++
+ #define FRAME_BLOCK MAX_SILENCE_FRAMES
+ 
+ static log_level loglevel;
+@@ -45,6 +50,82 @@
+ static unsigned buffill;
+ static int bytes_per_frame;
+ 
++// With SQUEEZELITE_DELAY_FILE set, the program reading standard output says in that file how much of what it
++// has read is still to be heard: the nanoseconds pending, and the CLOCK_REALTIME nanosecond that was true at.
++static const char *delay_file;
++
++// What has been written and not yet heard, in frames: what waits unread in the pipe, and what the reader
++// last said it holds, less the time since it said so.
++static frames_t _stdout_delay(unsigned rate) {
++	int unread = 0;
++	long long pending = 0, at = 0;
++	int fd;
++
++	if (!delay_file) return 0;
++	if (ioctl(STDOUT_FILENO, FIONREAD, &unread) != 0 || unread < 0) unread = 0;
++
++	fd = open(delay_file, O_RDONLY);
++	if (fd >= 0) {
++		char b[64];
++		ssize_t n = pread(fd, b, sizeof(b) - 1, 0);
++		close(fd);
++		if (n > 0) {
++			b[n] = 0;
++			if (sscanf(b, "%lld %lld", &pending, &at) != 2) pending = at = 0;
++		}
++	}
++	if (at > 0) {
++		struct timespec ts;
++		clock_gettime(CLOCK_REALTIME, &ts);
++		pending -= (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec - at;
++	}
++	if (pending < 0) pending = 0;
++
++	return unread / bytes_per_frame + (frames_t)(pending * rate / 1000000000LL);
++}
++
++// As a TECHO5 add-on (TECHO5_ADDON_API set) standard output is a connection to audio.sock, beside the API's
++// socket, only while something plays: closing it is what gives the speaker back.
++static struct sockaddr_un addon_audio;
++static bool connected;
++
++static void addon_init(void) {
++	const char *api = getenv("TECHO5_ADDON_API");
++	const char *slash = api ? strrchr(api, '/') : NULL;
++
++	if (!slash) return;
++	addon_audio.sun_family = AF_UNIX;
++	if (snprintf(addon_audio.sun_path, sizeof(addon_audio.sun_path), "%.*s/audio.sock", (int)(slash - api), api)
++		>= (int)sizeof(addon_audio.sun_path)) addon_audio.sun_family = 0;
++	signal(SIGPIPE, SIG_IGN);
++}
++
++static void addon_close(void) {
++	int null;
++
++	if (!connected) return;
++	null = open("/dev/null", O_WRONLY);
++	if (null >= 0) {
++		dup2(null, STDOUT_FILENO);
++		close(null);
++	}
++	connected = false;
++}
++
++static bool addon_connect(void) {
++	// Small, so little is on its way when the server pauses: about a tenth of a second.
++	int size = 16384;
++	int fd;
++
++	if (connected) return true;
++	fd = socket(AF_UNIX, SOCK_STREAM, 0);
++	if (fd < 0) return false;
++	setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &size, sizeof(size));
++	if (connect(fd, (struct sockaddr *)&addon_audio, sizeof(addon_audio)) == 0 && dup2(fd, STDOUT_FILENO) >= 0) connected = true;
++	if (fd != STDOUT_FILENO) close(fd);
++	return connected;
++}
++
+ static int _stdout_write_frames(frames_t out_frames, bool silence, s32_t gainL, s32_t gainR, u8_t flags,
+ 								s32_t cross_gain_in, s32_t cross_gain_out, s32_t **cross_ptr) {
+ 
+@@ -83,6 +164,7 @@
+ }
+ 
+ static void *output_thread(void *vargp) {
++	unsigned quiet = 0;
+ 
+ 	LOCK;
+ 
+@@ -104,17 +186,33 @@
+ 
+ 		LOCK;
+ 
+-		output.device_frames = 0;
++		output.device_frames = _stdout_delay(output.current_sample_rate);
+ 		output.updated = gettime_ms();
+ 		output.frames_played_dmp = output.frames_played;
+ 
+ 		_output_frames(FRAME_BLOCK);
+ 
++		// Stopped, paused or still buffering: write nothing rather than silence, so the reader sees the
++		// player go quiet and gives the speaker to whatever else wants it.
++		bool idle = output.state <= OUTPUT_BUFFER;
++
+ 		UNLOCK;
+ 
+-		if (buffill) {
+-			fwrite(buf, bytes_per_frame, buffill, stdout);
++		if (idle) {
+ 			buffill = 0;
++			usleep(10000);
++			if (addon_audio.sun_family && ++quiet == 50) addon_close();
++		} else if (buffill) {
++			quiet = 0;
++			if (addon_audio.sun_family && !addon_connect()) {
++				// Nobody to take it: drop it at the pace it would have played.
++				usleep((useconds_t)(buffill * 1000000ULL / output.current_sample_rate));
++			} else if (fwrite(buf, bytes_per_frame, buffill, stdout) != buffill || fflush(stdout) != 0) {
++				clearerr(stdout);
++				addon_close();
++				usleep(100000); // not round and round a socket that closes on us
++			}
++			buffill = 0;
+ 		}
+ 
+ 	}
+@@ -135,11 +233,15 @@
+ 		return;
+ 	}
+ 	buffill = 0;
++	delay_file = getenv("SQUEEZELITE_DELAY_FILE");
++	addon_init();
+ 
+ 	memset(&output, 0, sizeof(output));
+ 
+ 	output.format = S32_LE;
+-	output.start_frames = FRAME_BLOCK * 2;
++	// More than the pipe holds (16k frames): an empty pipe takes that much at once as a track starts, and
++	// would run the buffer dry into a gap while the decoder is still warming up.
++	output.start_frames = FRAME_BLOCK * 10;
+ 	output.write_cb = &_stdout_write_frames;
+ 	output.rate_delay = rate_delay;
+ 
+@@ -181,3 +283,23 @@
+ 
+ 	output_close_common();
+ }
++
++#if !ALSA && !PORTAUDIO && !PULSEAUDIO
++// A build for standard output alone (NO_ALSA) has no sound card to list or open, and the server's volume,
++// which a sound card backend otherwise takes, scales the samples here.
++void list_devices(void) {}
++bool test_open(const char *device, unsigned rates[], bool userdef_rates) { return false; }
++
++void set_volume(unsigned left, unsigned right) {
++	// As an add-on the device has the volume: the stream stays at full scale, and the server's volume
++	// (16.16 gains) goes on standard error for the add-on, which sets the device's.
++	if (getenv("TECHO5_ADDON_API")) {
++		fprintf(stderr, "techo5-volume %u %u\n", left, right);
++		left = right = FIXED_ONE;
++	}
++	LOCK;
++	output.gainL = left;
++	output.gainR = right;
++	UNLOCK;
++}
++#endif
+--- a/squeezelite.h
++++ b/squeezelite.h
+@@ -78,7 +78,7 @@
+ #error unknown target
+ #endif
+ 
+-#if LINUX && !defined(PORTAUDIO) && !defined(PULSEAUDIO)
++#if LINUX && !defined(PORTAUDIO) && !defined(PULSEAUDIO) && !defined(NO_ALSA)
+ #define ALSA       1
+ #else
+ #define ALSA       0
+@@ -737,6 +737,12 @@
+ bool test_open(const char *device, unsigned rates[], bool userdef_rates);
+ void output_init_pulse(log_level level, const char *device, unsigned output_buf_size, char *params, unsigned rates[], unsigned rate_delay, unsigned idle);
+ void output_close_pulse(void);
++#endif
++
++#if !ALSA && !PORTAUDIO && !PULSEAUDIO
++void list_devices(void);
++bool test_open(const char *device, unsigned rates[], bool userdef_rates);
++void set_volume(unsigned left, unsigned right);
+ #endif
+ 
+ // output_stdout.c

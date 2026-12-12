@@ -1,0 +1,10 @@
+The add-on (Go sources, build.sh, tools/) is MIT licensed, see LICENSE.
+
+squeezelite/*.patch change squeezelite (https://github.com/ralph-irving/squeezelite, commit pinned in
+squeezelite/build-squeezelite.sh) and are GPL-3.0-or-later like it, see squeezelite/COPYING. The released
+"player" binary is that program; its source is the pinned upstream archive plus these patches and the build
+script. Linked into it statically: FLAC, Ogg, Vorbis (BSD), FAAD2 (GPL-2.0-or-later), soxr and mpg123
+(LGPL-2.1).
+
+third_party/echod is part of TECHO5 (https://github.com/HuskerMinion/techo5),
+Copyright (c) 2026 TECHO5 contributors, MIT license.
