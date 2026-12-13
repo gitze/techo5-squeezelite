@@ -10,6 +10,9 @@ play in sync with your other players.
 ([issue #965](https://github.com/HuskerMinion/techo5/issues/965)). Until then it runs only on a TECHO5 build
 that has both, [installed by hand](#install-by-hand).
 
+**It does not run on TECHO5 1.0.102 (`v1.6.75`, `dot-v1.0.102`):** that release has `audio.play` but not
+`volume.set`, and refuses the add-on. A device you run it on must stay on its build with both.
+
 - [How it works](#how-it-works)
 - [What you need](#what-you-need)
 - [Set up Lyrion](#set-up-lyrion)
@@ -108,7 +111,7 @@ The server's apps (and Home Assistant's Lyrion/Squeezebox integration) see it as
 |---|---|
 | The player is not listed | The server address in the settings; a firewall on TCP 3483; with no address set, that device and server are on the same network. |
 | It is listed but stays silent | The volume on the server or device; that Lyrion's mute is off; that no other add-on holds the speaker. |
-| The server's volume works, the device's buttons do not reach the server | The server address is set; port 9000; no password. |
+| The server's volume works, the device's buttons do not reach the server | Port 9000; no password. With no server address set, the add-on uses the one the player found. |
 | The device goes to full volume | Volume Control of this player is fixed at 100 % (see [Set up Lyrion](#set-up-lyrion)). |
 | Rooms echo when synchronized | **Player Audio Delay (ms)**, see [Use it](#use-it). |
 
@@ -120,7 +123,8 @@ answering, `volume.set` refused).
 - The server's web port must be 9000, without a password.
 - The player does not report its output delay to the server, so synchronized rooms may need the delay set by
   hand.
-- The device's quiet hours may hold the volume down; this has not been tried with the add-on.
+- In the device's quiet hours a raise stops at the night volume and the server is told that value; not tried
+  on a device.
 
 ## What it uses: network, storage, rights
 

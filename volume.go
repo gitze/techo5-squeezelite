@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -78,6 +79,16 @@ func host(server string) string {
 	return server
 }
 
+// serverLine reads the patched squeezelite's "techo5-server ADDRESS" line: the server it has connected to,
+// the one it found by itself where none is set.
+func serverLine(line string) (string, bool) { return strings.CutPrefix(line, "techo5-server ") }
+
+func (b *bridge) setServer(server string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.server = server
+}
+
 // deviceSteps is how many steps the device's volume has; volume.set rounds a percent down to one.
 const deviceSteps = 30
 
@@ -94,10 +105,11 @@ func stepPercent(step int) int   { return int(math.Round(float64(step) * 100 / d
 type bridge struct {
 	c      *addonapi.Client
 	mac    string
-	server string // the server's host; empty: the server is looked for, and the device's changes stay here
+	server string // the server's host; empty until squeezelite has found one, and the device's changes stay here
 
-	set  func(addonapi.VolumeSet) error
-	push func(volume *int, muting *bool) // sets the server's volume and/or mute
+	set    func(addonapi.VolumeSet) error
+	status func() (addonapi.DeviceState, error) // the device as it is now
+	push   func(volume *int, muting *bool)      // sets the server's volume and/or mute
 
 	seen      bool    // lastVol and lastMuted are the device's
 	lastVol   float64 // the device's volume, 0 to 1, in the last device.state
@@ -121,6 +133,11 @@ func newBridge(c *addonapi.Client, mac string) *bridge {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		return c.Call(ctx, addonapi.OpVolumeSet, v, nil)
+	}
+	b.status = func() (addonapi.DeviceState, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		return c.DeviceStatus(ctx)
 	}
 	b.push = b.rpc
 	b.query = b.ask
@@ -195,6 +212,15 @@ func (b *bridge) applyServer(percent int, muted bool) {
 			b.expVol, b.expMuted = nil, nil
 			log.Print("volume.set: ", err)
 			return
+		}
+		// In quiet hours a raise stops at the night volume, and a device already there says nothing
+		// (no device.state), so ask where it ended: the server is told that.
+		if b.status != nil {
+			if st, err := b.status(); err == nil && !st.SpeakerMuted && st.Volume < exp-volEps {
+				b.expVol, b.expMuted = nil, nil
+				b.seen, b.lastVol, b.lastMuted = true, st.Volume, false
+				step = deviceStep(int(math.Round(st.Volume * 100)))
+			}
 		}
 	}
 	if p := stepPercent(step); p != percent { // both sides then say the same percent
@@ -276,14 +302,17 @@ func (b *bridge) rpc(volume *int, muting *bool) {
 
 // ask is the server's volume and mute for this player.
 func (b *bridge) ask() (int, bool, error) {
-	if b.server == "" {
+	b.mu.Lock()
+	server := b.server // squeezelite may report another one meanwhile
+	b.mu.Unlock()
+	if server == "" {
 		return 0, false, errors.New("no server")
 	}
 	get := func(cmd ...any) (int, error) {
 		body, _ := json.Marshal(map[string]any{"id": 1, "method": "slim.request", "params": []any{b.mac, cmd}})
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+b.server+":9000/jsonrpc.js", bytes.NewReader(body))
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+server+":9000/jsonrpc.js", bytes.NewReader(body))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return 0, err

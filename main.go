@@ -113,12 +113,13 @@ func main() {
 		if err != nil {
 			log.Fatal("squeezelite: ", err)
 		}
+		b.setServer(host(get(values, "server", *server))) // before squeezelite says which one it reached
 		cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 		if err := cmd.Start(); err != nil {
 			log.Fatal("starting squeezelite: ", err)
 		}
 		exited := make(chan error, 1)
-		go func() { // the patched squeezelite says the server's volume as "techo5-volume LEFT RIGHT"
+		go func() { // the patched squeezelite says "techo5-volume LEFT RIGHT" and "techo5-server ADDRESS"
 			sc := bufio.NewScanner(stderr)
 			for sc.Scan() {
 				if g, ok := volumeLine(sc.Text()); ok {
@@ -128,11 +129,14 @@ func main() {
 					}
 					continue
 				}
+				if s, ok := serverLine(sc.Text()); ok {
+					b.setServer(s)
+					continue
+				}
 				log.Print(sc.Text())
 			}
 			exited <- cmd.Wait()
 		}()
-		b.server = host(get(values, "server", *server))
 		b.soft = false
 		b.mute = func(on bool) { // squeezelite's SIGUSR1 mutes its music, SIGUSR2 plays again
 			sig := syscall.SIGUSR2

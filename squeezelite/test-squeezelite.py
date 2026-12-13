@@ -145,6 +145,7 @@ try:
     if addon:
         time.sleep(0.5)
         check(b'techo5-volume 16384 16384\n' in errs, 'the server\'s volume goes to the add-on on stderr')
+        check(b'techo5-server 127.0.0.1\n' in errs, 'the server\'s address goes to the add-on on stderr')
     for fmt, (name, rate) in FILES.items():
         strm(b'q')
         time.sleep(1)

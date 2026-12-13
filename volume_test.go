@@ -202,3 +202,33 @@ func TestDeviceChangeEndsTheMusicsMute(t *testing.T) {
 		t.Errorf("soft %v, pushed %v", c.soft, c.vols)
 	}
 }
+
+// A device already at the night volume does not move and says nothing: the server still hears where it is.
+func TestQuietHoursCapWithNoDeviceStateGoesBackToTheServer(t *testing.T) {
+	b, c := newTest()
+	b.lastVol = 10.0 / 30
+	b.status = func() (addonapi.DeviceState, error) { return addonapi.DeviceState{Volume: 0.33}, nil }
+	b.fromServer(serverGain(80))
+	if len(c.set) != 1 || len(c.vols) != 1 || c.vols[0] != 33 {
+		t.Fatalf("set %+v, pushed %v", c.set, c.vols)
+	}
+	b.fromServer(serverGain(80)) // a second raise is tried again
+	if len(c.set) != 2 || len(c.vols) != 2 {
+		t.Errorf("set %+v, pushed %v", c.set, c.vols)
+	}
+}
+
+func TestServerSqueezeliteFoundTakesTheDevicesChanges(t *testing.T) {
+	b, c := newTest()
+	b.server = ""
+	b.fromDevice(addonapi.DeviceState{Volume: 18.0 / 30})
+	s, ok := serverLine("techo5-server 192.0.2.7")
+	if !ok || s != "192.0.2.7" {
+		t.Fatalf("got %q %v", s, ok)
+	}
+	b.setServer(s)
+	b.fromDevice(addonapi.DeviceState{Volume: 21.0 / 30})
+	if len(c.vols) != 1 || c.vols[0] != 70 {
+		t.Errorf("pushed %v", c.vols)
+	}
+}

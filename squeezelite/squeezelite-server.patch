@@ -1,0 +1,11 @@
+--- a/slimproto.c
++++ b/slimproto.c
+@@ -940,6 +940,8 @@
+ 			socklen_t len;
+ 
+ 			LOG_INFO("connected");
++			// As a TECHO5 add-on the add-on is told the server (found by discovery too), for its JSON-RPC.
++			if (getenv("TECHO5_ADDON_API")) fprintf(stderr, "techo5-server %s\n", inet_ntoa(serv_addr.sin_addr));
+ 
+ 			var_cap[0] = '\0';
+ 			failed_connect = 0;

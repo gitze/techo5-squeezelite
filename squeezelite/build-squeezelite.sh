@@ -10,7 +10,8 @@
 # soxr and mpg123 (LGPL-2.1). No Opus, ALAC or TLS: the server transcodes or proxies those for a player that
 # says it cannot take them.
 #
-# squeezelite-stdout.patch and squeezelite-mute.patch (SIGUSR1 mutes the music, SIGUSR2 plays again), beside this script: with -o - it writes nothing while stopped, paused or
+# squeezelite-server.patch (says the server it reached, for the add-on), squeezelite-stdout.patch and
+# squeezelite-mute.patch (SIGUSR1 mutes the music, SIGUSR2 plays again), beside this script: with -o - it writes nothing while stopped, paused or
 # buffering, rather than silence for ever, and counts what is still to be heard (SQUEEZELITE_DELAY_FILE),
 # for the server's multiroom sync. NO_ALSA leaves out sound card output, which Alpine has no static
 # library for and the daemon does not use.
@@ -92,7 +93,7 @@ rm -rf "$FL"
 
 echo "== squeezelite $SL_COMMIT"
 unpack squeezelite.tar.gz squeezelite
-for p in squeezelite-stdout squeezelite-mute; do
+for p in squeezelite-stdout squeezelite-mute squeezelite-server; do
 	(cd "$WORK/squeezelite" && patch -p1 --forward --no-backup-if-mismatch < "$HERE/$p.patch")
 done
 # In the environment, not make's command line: the Makefile adds the libraries and its own flags to these.
