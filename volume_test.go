@@ -3,6 +3,9 @@
 package main
 
 import (
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -230,5 +233,27 @@ func TestServerSqueezeliteFoundTakesTheDevicesChanges(t *testing.T) {
 	b.fromDevice(addonapi.DeviceState{Volume: 21.0 / 30})
 	if len(c.vols) != 1 || c.vols[0] != 70 {
 		t.Errorf("pushed %v", c.vols)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Lyrion says null, not 0, for the mute of a player that was never muted.
+func TestNeverMutedPlayerIsNotMuted(t *testing.T) {
+	old := http.DefaultClient.Transport
+	defer func() { http.DefaultClient.Transport = old }()
+	http.DefaultClient.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		answer := `{"result":{"_volume":"40"}}`
+		if strings.Contains(string(body), "muting") {
+			answer = `{"result":{"_muting":null}}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))}, nil
+	})
+	v, muted, err := (&bridge{server: "lms"}).ask()
+	if err != nil || v != 40 || muted {
+		t.Errorf("got %d %v %v, want 40 false nil", v, muted, err)
 	}
 }

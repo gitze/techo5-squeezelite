@@ -325,6 +325,9 @@ func (b *bridge) ask() (int, bool, error) {
 			return 0, err
 		}
 		for _, v := range r.Result { // {"_volume": "40"}
+			if v == nil && cmd[1] == "muting" { // a player that was never muted: {"_muting": null}
+				return 0, nil
+			}
 			n, err := strconv.Atoi(fmt.Sprint(v))
 			return n, err
 		}
