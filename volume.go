@@ -328,8 +328,8 @@ func (b *bridge) ask() (int, bool, error) {
 			if v == nil && cmd[1] == "muting" { // a player that was never muted: {"_muting": null}
 				return 0, nil
 			}
-			n, err := strconv.Atoi(fmt.Sprint(v))
-			return n, err
+			n, err := strconv.ParseFloat(fmt.Sprint(v), 64) // a sync group's volumes have fractions
+			return int(math.Round(n)), err
 		}
 		return 0, errors.New("no value")
 	}

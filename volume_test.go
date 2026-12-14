@@ -257,3 +257,20 @@ func TestNeverMutedPlayerIsNotMuted(t *testing.T) {
 		t.Errorf("got %d %v %v, want 40 false nil", v, muted, err)
 	}
 }
+
+func TestFractionalVolumeFromASyncGroup(t *testing.T) {
+	old := http.DefaultClient.Transport
+	defer func() { http.DefaultClient.Transport = old }()
+	http.DefaultClient.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		answer := `{"result":{"_volume":-33.568283872036}}`
+		if strings.Contains(string(body), "muting") {
+			answer = `{"result":{"_muting":"1"}}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))}, nil
+	})
+	v, muted, err := (&bridge{server: "lms"}).ask()
+	if err != nil || v != 34 || !muted {
+		t.Errorf("got %d %v %v, want 34 true nil", v, muted, err)
+	}
+}
