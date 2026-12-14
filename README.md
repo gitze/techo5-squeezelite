@@ -5,13 +5,9 @@ A [squeezelite](https://github.com/ralph-irving/squeezelite) add-on for
 [Lyrion Music Server](https://lyrion.org) (formerly Logitech Media Server, "Squeezebox server"), which can
 play in sync with your other players.
 
-**Status: not in the add-on catalog yet.** It needs two add-on capabilities that no TECHO5 release has:
-`audio.play` ([PR #963](https://github.com/HuskerMinion/techo5/pull/963)) and `volume.set`
-([issue #965](https://github.com/HuskerMinion/techo5/issues/965)). Until then it runs only on a TECHO5 build
-that has both, [installed by hand](#install-by-hand).
-
-**It does not run on TECHO5 1.0.102 (`v1.6.75`, `dot-v1.0.102`):** that release has `audio.play` but not
-`volume.set`, and refuses the add-on. A device you run it on must stay on its build with both.
+**Status: not in the add-on catalog yet.** It runs on TECHO5 **1.0.103** (`dot-v1.0.103`) or newer,
+[installed by hand](#install-by-hand). That is the first release with both add-on capabilities it needs:
+`audio.play` and `volume.set`. Older releases, 1.0.102 included, refuse the add-on.
 
 - [How it works](#how-it-works)
 - [What you need](#what-you-need)
@@ -44,8 +40,7 @@ Lyrion Music Server ──slimproto, TCP 3483──> squeezelite ──audio.soc
 
 ## What you need
 
-- A TECHO5 **Dot** build (Echo Dot 2, Echo 2, Echo Dot 5) with `audio.play` and `volume.set`. Not tried on
-  other devices.
+- A TECHO5 **Dot** build (Echo Dot 2, Echo 2, Echo Dot 5), 1.0.103 or newer. Not tried on other devices.
 - A Lyrion Music Server on your network. See [lyrion.org](https://lyrion.org) for installing it.
 
 ## Set up Lyrion
