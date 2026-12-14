@@ -100,6 +100,16 @@ func main() {
 		*name = defaultName(c.Welcome().Device.Name, mac)
 	}
 
+	fd, err := unix.MemfdCreate("delay", unix.MFD_CLOEXEC)
+	if err != nil {
+		log.Fatal("the delay file: ", err)
+	}
+	delay := os.NewFile(uintptr(fd), "delay")
+	socket, err := socketBytes()
+	if err != nil {
+		log.Print("the socket's share of the delay: ", err)
+	}
+
 	values := c.Welcome().Settings
 	gains := make(chan uint32, 8)
 	b := newBridge(c, mac)
@@ -107,7 +117,8 @@ func main() {
 		line := args(values, *server, *name, mac)
 		// The descriptor is the child's 3, and stays open only as long as the exec needs it.
 		cmd := exec.Command("/proc/self/fd/3", line...)
-		cmd.ExtraFiles = []*os.File{prog}
+		cmd.ExtraFiles = []*os.File{prog, delay} // the delay file is the child's 4
+		cmd.Env = append(os.Environ(), "SQUEEZELITE_DELAY_FILE=/proc/self/fd/4")
 		cmd.Stdout = os.Stdout
 		stderr, err := cmd.StderrPipe()
 		if err != nil {
@@ -160,6 +171,19 @@ func main() {
 					var st addonapi.DeviceState
 					if err := e.Decode(&st); err == nil {
 						b.fromDevice(st)
+					}
+					continue
+				}
+				if e.Event == "audio.state" {
+					var st struct {
+						DelayMs int `json:"delay_ms"`
+					}
+					if err := e.Decode(&st); err == nil {
+						ns := delayNanos(st.DelayMs, socket)
+						log.Printf("output delay %d ms (device %d ms)", ns/1_000_000, st.DelayMs)
+						if err := writeDelay(delay, ns); err != nil {
+							log.Print("the delay file: ", err)
+						}
 					}
 					continue
 				}

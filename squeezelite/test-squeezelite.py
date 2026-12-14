@@ -36,7 +36,6 @@ slim = socket.create_server(('127.0.0.1', 0))
 delay = os.path.join(tmp, 'delay')
 env = dict(os.environ, SQUEEZELITE_DELAY_FILE=delay)
 if addon:
-    del env['SQUEEZELITE_DELAY_FILE']
     env['TECHO5_ADDON_API'] = os.path.join(tmp, 'api.sock')
     audio = socket.socket(socket.AF_UNIX)
     audio.bind(os.path.join(tmp, 'audio.sock'))
@@ -171,15 +170,14 @@ try:
     time.sleep(0.5)
     strm(b's', 'f', header=b'GET /a.flac HTTP/1.0\r\n\r\n')
     time.sleep(2)
-    if not addon:
-        plain = elapsed()
-        with open(delay, 'w') as f:  # one second still to be heard, as of a moment from now
-            f.write('%d %d\n' % (1_000_000_000, time.time_ns() + 500_000_000))
-        time.sleep(0.15)
-        with open(delay, 'w') as f:
-            f.write('%d %d\n' % (1_000_000_000, time.time_ns()))
-        delayed = elapsed()
-        check(plain > 1000 and delayed < plain - 400, 'the delay file counts: %d ms, then %d ms' % (plain, delayed))
+    plain = elapsed()
+    with open(delay, 'w') as f:  # one second still to be heard, as of a moment from now
+        f.write('%d %d\n' % (1_000_000_000, time.time_ns() + 500_000_000))
+    time.sleep(0.15)
+    with open(delay, 'w') as f:
+        f.write('%d %d\n' % (1_000_000_000, time.time_ns()))
+    delayed = elapsed()
+    check(plain > 1000 and delayed < plain - 400, 'the delay file counts: %d ms, then %d ms' % (plain, delayed))
     strm(b'p')
     time.sleep(1)
     n = len(got)
