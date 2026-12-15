@@ -119,7 +119,12 @@ func main() {
 		log.Print("the socket's share of the delay: ", err)
 	}
 
-	values := c.Welcome().Settings
+	settings := c.Welcome().Settings
+	texts := loadTexts()
+	values := overlay(settings, texts)
+	for _, id := range textIDs {
+		go say(c, "text_"+id, texts[id])
+	}
 	gains := make(chan uint32, 8)
 	b := newBridge(c, mac)
 	for {
@@ -151,7 +156,7 @@ func main() {
 				}
 				if s, ok := serverLine(sc.Text()); ok {
 					b.setServer(s)
-					go say(c, "server", s)
+					go say(c, "reached", s)
 					continue
 				}
 				log.Print(sc.Text())
@@ -200,12 +205,31 @@ func main() {
 				}
 				if e.Event == addonapi.EventEntityCommand {
 					var ec addonapi.EntityCommand
-					if err := e.Decode(&ec); err == nil && ec.ID == "restart" && ec.Press {
+					if err := e.Decode(&ec); err != nil {
+						continue
+					}
+					if ec.ID == "restart" && ec.Press {
 						_ = cmd.Process.Kill()
 						<-exited
 						break running
 					}
-					continue
+					id, ok := strings.CutPrefix(ec.ID, "text_")
+					text, isText := ec.State.(string)
+					if !ok || !isText || !slices.Contains(textIDs, id) {
+						continue
+					}
+					texts[id] = strings.TrimSpace(text)
+					if err := saveTexts(texts); err != nil {
+						log.Print("texts: ", err)
+					}
+					go say(c, ec.ID, texts[id])
+					values = overlay(settings, texts)
+					if slices.Equal(line, args(values, *server, *name, mac)) {
+						continue
+					}
+					_ = cmd.Process.Kill()
+					<-exited
+					break running
 				}
 				if e.Event != addonapi.EventSettings {
 					continue
@@ -217,7 +241,8 @@ func main() {
 					log.Print("settings: ", err)
 					continue
 				}
-				values = saved.Values
+				settings = saved.Values
+				values = overlay(settings, texts)
 				if slices.Equal(line, args(values, *server, *name, mac)) {
 					continue
 				}

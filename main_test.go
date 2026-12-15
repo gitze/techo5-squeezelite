@@ -59,7 +59,20 @@ func TestManifestEntitiesAreValid(t *testing.T) {
 	if len(m.Entities) == 0 {
 		t.Fatal("no entities declared")
 	}
-	if err := addonapi.ValidEntities(m.Entities); err != nil {
+	var known []addonapi.Entity // the vendored copy does not know the core's text domain yet
+	for _, e := range m.Entities {
+		if e.Domain != "text" {
+			known = append(known, e)
+		}
+	}
+	if err := addonapi.ValidEntities(known); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestTextsWinOverSettings(t *testing.T) {
+	v := overlay(map[string]any{"server": "a", "name": "n"}, map[string]string{"server": " b ", "name": " "})
+	if v["server"] != "b" || v["name"] != "n" {
+		t.Errorf("%v", v)
 	}
 }

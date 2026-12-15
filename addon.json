@@ -1,6 +1,6 @@
 {
   "id": "techo5-squeezelite",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "command": ["techo5-squeezelite"],
   "files": ["player"],
   "ports": [],
@@ -13,7 +13,9 @@
     {"key": "name", "label": "Player name", "type": "string", "max": 60}
   ]},
   "entities": [
-    {"domain": "sensor", "id": "server", "name": "Server", "text": true, "icon": "mdi:server"},
+    {"domain": "sensor", "id": "reached", "name": "Connected to", "text": true, "icon": "mdi:server"},
+    {"domain": "text", "id": "text_server", "name": "Lyrion server", "max": 100, "icon": "mdi:server-network"},
+    {"domain": "text", "id": "text_name", "name": "Player name", "max": 60, "icon": "mdi:rename"},
     {"domain": "sensor", "id": "output_delay", "name": "Output delay", "unit": "ms", "icon": "mdi:timer-outline"},
     {"domain": "button", "id": "restart", "name": "Restart player", "icon": "mdi:restart"}
   ]
