@@ -76,6 +76,15 @@ func load(path string) (*os.File, error) {
 	return f, err
 }
 
+// say sets one of the add-on's entities; a refusal is only logged, the player does not need it.
+func say(c *addonapi.Client, id string, state any) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.SetEntity(ctx, id, state); err != nil {
+		log.Print("entity ", id, ": ", err)
+	}
+}
+
 func main() {
 	server := flag.String("server", "", "the server when none is set")
 	name := flag.String("name", "", "the player's name when none is set")
@@ -142,6 +151,7 @@ func main() {
 				}
 				if s, ok := serverLine(sc.Text()); ok {
 					b.setServer(s)
+					go say(c, "server", s)
 					continue
 				}
 				log.Print(sc.Text())
@@ -184,6 +194,16 @@ func main() {
 						if err := writeDelay(delay, ns); err != nil {
 							log.Print("the delay file: ", err)
 						}
+						go say(c, "output_delay", ns/1_000_000)
+					}
+					continue
+				}
+				if e.Event == addonapi.EventEntityCommand {
+					var ec addonapi.EntityCommand
+					if err := e.Decode(&ec); err == nil && ec.ID == "restart" && ec.Press {
+						_ = cmd.Process.Kill()
+						<-exited
+						break running
 					}
 					continue
 				}

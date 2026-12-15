@@ -1,15 +1,20 @@
 {
   "id": "techo5-squeezelite",
-  "version": "0.3.5",
+  "version": "0.4.0",
   "command": ["techo5-squeezelite"],
   "files": ["player"],
   "ports": [],
   "root": false,
   "memory_mb": 30,
   "api": 1,
-  "capabilities": ["settings", "audio.play", "volume.set", "device.state"],
+  "capabilities": ["settings", "entities", "audio.play", "volume.set", "device.state"],
   "settings": {"fields": [
     {"key": "server", "label": "Lyrion server (address)", "type": "string", "max": 100},
     {"key": "name", "label": "Player name", "type": "string", "max": 60}
-  ]}
+  ]},
+  "entities": [
+    {"domain": "sensor", "id": "server", "name": "Server", "text": true, "icon": "mdi:server"},
+    {"domain": "sensor", "id": "output_delay", "name": "Output delay", "unit": "ms", "icon": "mdi:timer-outline"},
+    {"domain": "button", "id": "restart", "name": "Restart player", "icon": "mdi:restart"}
+  ]
 }

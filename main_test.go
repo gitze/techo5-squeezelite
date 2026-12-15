@@ -3,8 +3,12 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
 	"slices"
 	"testing"
+
+	"github.com/HuskerMinion/techo5/echod/pkg/addonapi"
 )
 
 func TestSettingsWinOverTheInstalled(t *testing.T) {
@@ -38,5 +42,24 @@ func TestDefaultName(t *testing.T) {
 	}
 	if a := args(map[string]any{"name": "Kitchen"}, "", "Echo dot2a", ""); a[len(a)-1] != "Kitchen" {
 		t.Errorf("a name that is set wins: %v", a)
+	}
+}
+
+func TestManifestEntitiesAreValid(t *testing.T) {
+	b, err := os.ReadFile("addon.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Entities []addonapi.Entity `json:"entities"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Entities) == 0 {
+		t.Fatal("no entities declared")
+	}
+	if err := addonapi.ValidEntities(m.Entities); err != nil {
+		t.Error(err)
 	}
 }
