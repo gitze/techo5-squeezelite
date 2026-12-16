@@ -54,7 +54,8 @@ A fresh Lyrion server works as it is. Check these if you changed its settings:
 | Settings → Player → *this player* → Audio → Volume Control | Leave the volume **adjustable**. Do not fix it at 100 %: the device follows the server's volume and can jump to full. |
 
 A firewall between the device and the server must let the device reach **TCP 3483**, **TCP 9000** and, to find
-the server by itself, **UDP 3483** (broadcast, same network only).
+the server by itself, **UDP 3483** (broadcast, same network only). The server's answer comes back to **UDP 3484** on
+the device; the add-on has TECHO5's firewall open that port.
 
 ## Install from the setup page
 
@@ -85,7 +86,7 @@ On the setup page, **System → Add-ons**, open the add-on's settings:
 
 | Setting | What to enter |
 |---|---|
-| **Lyrion server** | The server's address, for example `192.168.1.10`, without a port. Set it: left empty, `squeezelite` searches the network, but volume changes on the device then do not reach the server. |
+| **Lyrion server** | The server's address, for example `192.168.1.10`, without a port. Left empty, the player searches the same network for one. |
 | **Player name** | How the player is listed on the server, for example `Kitchen`. Empty: the device's name; on a TECHO5 that does not tell add-ons its name ([issue #979](https://github.com/HuskerMinion/techo5/issues/979)), `TECHO5` plus the end of the Wi-Fi MAC address. |
 
 Saving restarts the player; no reboot is needed.
