@@ -274,3 +274,18 @@ func TestFractionalVolumeFromASyncGroup(t *testing.T) {
 		t.Errorf("got %d %v %v, want 34 true nil", v, muted, err)
 	}
 }
+
+func TestWebPort(t *testing.T) {
+	b := &bridge{}
+	if got := webURL("lms", b.port); got != "http://lms:9000/jsonrpc.js" {
+		t.Error(got)
+	}
+	b.setPort(map[string]any{"web_port": 9002.0})
+	if got := webURL(host("lms:3483"), b.port); got != "http://lms:9002/jsonrpc.js" {
+		t.Error(got)
+	}
+	b.setPort(map[string]any{}) // the field emptied again
+	if b.port != 0 {
+		t.Error(b.port)
+	}
+}

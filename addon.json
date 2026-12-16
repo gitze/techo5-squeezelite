@@ -10,7 +10,8 @@
   "capabilities": ["settings", "entities", "audio.play", "volume.set", "device.state"],
   "settings": {"fields": [
     {"key": "server", "label": "Lyrion server (address)", "type": "string", "max": 100},
-    {"key": "name", "label": "Player name", "type": "string", "max": 60}
+    {"key": "name", "label": "Player name", "type": "string", "max": 60},
+    {"key": "web_port", "label": "Lyrion web port (9000)", "type": "number", "min": 1, "max": 65535, "step": 1}
   ]},
   "entities": [
     {"domain": "sensor", "id": "server", "name": "Server", "text": true, "icon": "mdi:server"},
