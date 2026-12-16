@@ -1,0 +1,16 @@
+--- a/slimproto.c
++++ b/slimproto.c
+@@ -785,6 +785,13 @@
+ 	socklen_t enable = 1;
+ 	setsockopt(disc_sock, SOL_SOCKET, SO_BROADCAST, (const void *)&enable, sizeof(enable));
+ 
++	// The TECHO5 firewall drops the answer to a broadcast unless it comes to a port the add-on asked for.
++	struct sockaddr_in l;
++	memset(&l, 0, sizeof(l));
++	l.sin_family = AF_INET;
++	l.sin_port = htons(PORT + 1); // not PORT: our own broadcast would answer us
++	if (bind(disc_sock, (struct sockaddr *)&l, sizeof(l)) < 0) LOG_WARN("discovery port %d not bound", PORT + 1);
++
+ 	buf = "e";
+ 
+ 	memset(&d, 0, sizeof(d));

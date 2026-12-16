@@ -22,7 +22,7 @@ now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
 record = {
     'id': manifest['id'], 'version': manifest['version'], 'name': 'Squeezelite (by hand)', 'author': 'local build',
     'arch': 'arm', 'uid': UID, 'enabled': True,
-    'agreed': {'ports': [], 'root': False, 'capabilities': manifest['capabilities'],
+    'agreed': {'ports': manifest.get('ports', []), 'root': False, 'capabilities': manifest['capabilities'],
                'files': [{'name': 'player', 'sha256': hashlib.sha256(program).hexdigest()}]},
     'agreed_at': now, 'installed_at': now, 'disk_mb': 5,
 }

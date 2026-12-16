@@ -93,7 +93,7 @@ rm -rf "$FL"
 
 echo "== squeezelite $SL_COMMIT"
 unpack squeezelite.tar.gz squeezelite
-for p in squeezelite-stdout squeezelite-mute squeezelite-server; do
+for p in squeezelite-stdout squeezelite-mute squeezelite-server squeezelite-discovery; do
 	(cd "$WORK/squeezelite" && patch -p1 --forward --no-backup-if-mismatch < "$HERE/$p.patch")
 done
 # In the environment, not make's command line: the Makefile adds the libraries and its own flags to these.

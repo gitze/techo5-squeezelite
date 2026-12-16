@@ -124,8 +124,8 @@ answering, `volume.set` refused).
 ## What it uses: network, storage, rights
 
 - **Network:** only your Lyrion server (TCP 3483, port 9000, UDP 3483 broadcast to find it), and the address
-  of a stream if the server tells the player to fetch it directly (internet radio, for example). It opens no
-  port of its own, sends no telemetry and downloads no code.
+  of a stream if the server tells the player to fetch it directly (internet radio, for example). It opens one
+  port, UDP 3484, for the server's answer to that broadcast; it sends no telemetry and downloads no code.
 - **Storage:** it writes nothing of its own to flash. TECHO5 saves the two settings, and the device's volume
   when it changes; the add-on sets the volume only when it differs.
 - **Rights:** no root. It asks for `settings`, `audio.play`, `volume.set` and `device.state`.
