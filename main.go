@@ -127,6 +127,7 @@ func main() {
 	}
 	gains := make(chan uint32, 8)
 	b := newBridge(c, mac)
+	b.setPort(values)
 	for {
 		line := args(values, *server, *name, mac)
 		// The descriptor is the child's 3, and stays open only as long as the exec needs it.
@@ -243,6 +244,7 @@ func main() {
 				}
 				settings = saved.Values
 				values = overlay(settings, texts)
+				b.setPort(values) // no restart of squeezelite needed
 				if slices.Equal(line, args(values, *server, *name, mac)) {
 					continue
 				}

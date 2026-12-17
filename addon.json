@@ -3,14 +3,15 @@
   "version": "0.5.0",
   "command": ["techo5-squeezelite"],
   "files": ["player"],
-  "ports": [],
+  "ports": [{"proto": "udp", "port": 3484, "why": "The Lyrion server's answer when the player looks for it (no server address set)."}],
   "root": false,
   "memory_mb": 30,
   "api": 1,
   "capabilities": ["settings", "entities", "audio.play", "volume.set", "device.state"],
   "settings": {"fields": [
     {"key": "server", "label": "Lyrion server (address)", "type": "string", "max": 100},
-    {"key": "name", "label": "Player name", "type": "string", "max": 60}
+    {"key": "name", "label": "Player name", "type": "string", "max": 60},
+    {"key": "web_port", "label": "Lyrion web port (9000)", "type": "number", "min": 1, "max": 65535, "step": 1}
   ]},
   "entities": [
     {"domain": "sensor", "id": "reached", "name": "Connected to", "text": true, "icon": "mdi:server"},

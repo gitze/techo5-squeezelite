@@ -89,6 +89,22 @@ func (b *bridge) setServer(server string) {
 	b.server = server
 }
 
+// setPort takes the web port from the add-on's settings; left out it is Lyrion's 9000.
+func (b *bridge) setPort(values map[string]any) {
+	p, _ := values["web_port"].(float64)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.port = int(p)
+}
+
+// webURL is the server's JSON-RPC address.
+func webURL(server string, port int) string {
+	if port == 0 {
+		port = 9000
+	}
+	return "http://" + net.JoinHostPort(server, strconv.Itoa(port)) + "/jsonrpc.js"
+}
+
 // deviceSteps is how many steps the device's volume has; volume.set rounds a percent down to one.
 const deviceSteps = 30
 
@@ -106,6 +122,7 @@ type bridge struct {
 	c      *addonapi.Client
 	mac    string
 	server string // the server's host; empty until squeezelite has found one, and the device's changes stay here
+	port   int    // the server's web port; 0 is 9000
 
 	set    func(addonapi.VolumeSet) error
 	status func() (addonapi.DeviceState, error) // the device as it is now
@@ -272,13 +289,13 @@ func (b *bridge) fromDevice(st addonapi.DeviceState) {
 func abs(n int) int { return max(n, -n) }
 
 // rpc sets the server's volume and mute for this player over Lyrion's JSON-RPC, on its web port.
-// shortcut: port 9000 is fixed, no login; give it a setting when a server uses another or a password.
+// shortcut: no login; give it settings when a server has a password.
 func (b *bridge) rpc(volume *int, muting *bool) {
 	call := func(cmd ...any) {
 		body, _ := json.Marshal(map[string]any{"id": 1, "method": "slim.request", "params": []any{b.mac, cmd}})
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+b.server+":9000/jsonrpc.js", bytes.NewReader(body))
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, webURL(b.server, b.port), bytes.NewReader(body))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			log.Print("server volume: ", err)
@@ -303,7 +320,7 @@ func (b *bridge) rpc(volume *int, muting *bool) {
 // ask is the server's volume and mute for this player.
 func (b *bridge) ask() (int, bool, error) {
 	b.mu.Lock()
-	server := b.server // squeezelite may report another one meanwhile
+	server, port := b.server, b.port // squeezelite may report another one meanwhile
 	b.mu.Unlock()
 	if server == "" {
 		return 0, false, errors.New("no server")
@@ -312,7 +329,7 @@ func (b *bridge) ask() (int, bool, error) {
 		body, _ := json.Marshal(map[string]any{"id": 1, "method": "slim.request", "params": []any{b.mac, cmd}})
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+server+":9000/jsonrpc.js", bytes.NewReader(body))
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, webURL(server, port), bytes.NewReader(body))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return 0, err

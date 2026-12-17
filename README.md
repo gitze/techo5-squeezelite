@@ -50,11 +50,12 @@ A fresh Lyrion server works as it is. Check these if you changed its settings:
 | Where in the server's web page (`http://SERVER:9000`) | Setting |
 |---|---|
 | Settings → Security → Password Protection | **Off.** With a password, volume changes made on the device do not reach the server. |
-| Settings → Web Server Port Number | **9000.** The add-on uses no other port for volume and mute. |
+| Settings → Web Server Port Number | 9000, or enter your port as **Lyrion web port** in the add-on's settings. Volume and mute use it. |
 | Settings → Player → *this player* → Audio → Volume Control | Leave the volume **adjustable**. Do not fix it at 100 %: the device follows the server's volume and can jump to full. |
 
-A firewall between the device and the server must let the device reach **TCP 3483**, **TCP 9000** and, to find
-the server by itself, **UDP 3483** (broadcast, same network only).
+A firewall between the device and the server must let the device reach **TCP 3483**, **TCP 9000** (or your web port) and, to find
+the server by itself, **UDP 3483** (broadcast, same network only). The server's answer comes back to **UDP 3484** on
+the device; the add-on has TECHO5's firewall open that port.
 
 ## Install from the setup page
 
@@ -85,7 +86,8 @@ On the setup page, **System → Add-ons**, open the add-on's settings:
 
 | Setting | What to enter |
 |---|---|
-| **Lyrion server** | The server's address, for example `192.168.1.10`, without a port. Set it: left empty, `squeezelite` searches the network, but volume changes on the device then do not reach the server. |
+| **Lyrion server** | The server's address, for example `192.168.1.10`; add `:port` only if Slimproto is not on 3483. Left empty, the player searches the same network for one. |
+| **Lyrion web port** | Only if the server's web page is not on 9000. |
 | **Player name** | How the player is listed on the server, for example `Kitchen`. Empty: the device's name; on a TECHO5 that does not tell add-ons its name ([issue #979](https://github.com/HuskerMinion/techo5/issues/979)), `TECHO5` plus the end of the Wi-Fi MAC address. |
 
 Saving restarts the player; no reboot is needed.
@@ -106,7 +108,7 @@ The server's apps (and Home Assistant's Lyrion/Squeezebox integration) see it as
 |---|---|
 | The player is not listed | The server address in the settings; a firewall on TCP 3483; with no address set, that device and server are on the same network. |
 | It is listed but stays silent | The volume on the server or device; that Lyrion's mute is off; that no other add-on holds the speaker. |
-| The server's volume works, the device's buttons do not reach the server | Port 9000; no password. With no server address set, the add-on uses the one the player found. |
+| The server's volume works, the device's buttons do not reach the server | The web port (9000 unless set); no password. With no server address set, the add-on uses the one the player found. |
 | The device goes to full volume | Volume Control of this player is fixed at 100 % (see [Set up Lyrion](#set-up-lyrion)). |
 | Rooms echo when synchronized | **Player Audio Delay (ms)**, see [Use it](#use-it). |
 
@@ -115,7 +117,7 @@ answering, `volume.set` refused).
 
 ## Known limits
 
-- The server's web port must be 9000, without a password.
+- The server's web interface must have no password.
 - The player does not report its output delay to the server, so synchronized rooms may need the delay set by
   hand.
 - In the device's quiet hours a raise stops at the night volume and the server is told that value; not tried
@@ -123,9 +125,9 @@ answering, `volume.set` refused).
 
 ## What it uses: network, storage, rights
 
-- **Network:** only your Lyrion server (TCP 3483, port 9000, UDP 3483 broadcast to find it), and the address
-  of a stream if the server tells the player to fetch it directly (internet radio, for example). It opens no
-  port of its own, sends no telemetry and downloads no code.
+- **Network:** only your Lyrion server (TCP 3483, the web port, UDP 3483 broadcast to find it), and the address
+  of a stream if the server tells the player to fetch it directly (internet radio, for example). It opens one
+  port, UDP 3484, for the server's answer to that broadcast; it sends no telemetry and downloads no code.
 - **Storage:** it writes nothing of its own to flash. TECHO5 saves the two settings, and the device's volume
   when it changes; the add-on sets the volume only when it differs.
 - **Rights:** no root. It asks for `settings`, `audio.play`, `volume.set` and `device.state`.
