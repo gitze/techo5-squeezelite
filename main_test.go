@@ -71,7 +71,10 @@ func TestManifestEntitiesAreValid(t *testing.T) {
 }
 
 func TestTextsWinOverSettings(t *testing.T) {
-	v := overlay(map[string]any{"server": "a", "name": "n"}, map[string]string{"server": " b ", "name": " "})
+	v := overlay(map[string]any{"server": "a", "name": "n"}, map[string]string{"server": " b ", "name": " ", "player": "off"})
+	if _, ok := v["player"]; ok {
+		t.Error("the switch is no setting")
+	}
 	if v["server"] != "b" || v["name"] != "n" {
 		t.Errorf("%v", v)
 	}

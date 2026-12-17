@@ -125,54 +125,67 @@ func main() {
 	for _, id := range textIDs {
 		go say(c, "text_"+id, texts[id])
 	}
+	go say(c, "player", texts["player"] != "off")
 	gains := make(chan uint32, 8)
 	b := newBridge(c, mac)
 	b.setPort(values)
 	for {
 		line := args(values, *server, *name, mac)
-		// The descriptor is the child's 3, and stays open only as long as the exec needs it.
-		cmd := exec.Command("/proc/self/fd/3", line...)
-		cmd.ExtraFiles = []*os.File{prog, delay} // the delay file is the child's 4
-		cmd.Env = append(os.Environ(), "SQUEEZELITE_DELAY_FILE=/proc/self/fd/4")
-		cmd.Stdout = os.Stdout
-		stderr, err := cmd.StderrPipe()
-		if err != nil {
-			log.Fatal("squeezelite: ", err)
+		var cmd *exec.Cmd
+		var exited chan error // stays nil, and silent, while the player is switched off
+		kill := func() {
+			_ = cmd.Process.Kill()
+			<-exited
 		}
-		b.setServer(host(get(values, "server", *server))) // before squeezelite says which one it reached
-		cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
-		if err := cmd.Start(); err != nil {
-			log.Fatal("starting squeezelite: ", err)
-		}
-		exited := make(chan error, 1)
-		go func() { // the patched squeezelite says "techo5-volume LEFT RIGHT" and "techo5-server ADDRESS"
-			sc := bufio.NewScanner(stderr)
-			for sc.Scan() {
-				if g, ok := volumeLine(sc.Text()); ok {
-					select {
-					case gains <- g:
-					default: // a newer one follows
+		off := texts["player"] == "off"
+		if off {
+			b.soft, b.mute = false, nil
+			go say(c, "reached", "")
+		} else {
+			// The descriptor is the child's 3, and stays open only as long as the exec needs it.
+			cmd = exec.Command("/proc/self/fd/3", line...)
+			cmd.ExtraFiles = []*os.File{prog, delay} // the delay file is the child's 4
+			cmd.Env = append(os.Environ(), "SQUEEZELITE_DELAY_FILE=/proc/self/fd/4")
+			cmd.Stdout = os.Stdout
+			stderr, err := cmd.StderrPipe()
+			if err != nil {
+				log.Fatal("squeezelite: ", err)
+			}
+			b.setServer(host(get(values, "server", *server))) // before squeezelite says which one it reached
+			cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+			if err := cmd.Start(); err != nil {
+				log.Fatal("starting squeezelite: ", err)
+			}
+			exited = make(chan error, 1)
+			go func() { // the patched squeezelite says "techo5-volume LEFT RIGHT" and "techo5-server ADDRESS"
+				sc := bufio.NewScanner(stderr)
+				for sc.Scan() {
+					if g, ok := volumeLine(sc.Text()); ok {
+						select {
+						case gains <- g:
+						default: // a newer one follows
+						}
+						continue
 					}
-					continue
+					if s, ok := serverLine(sc.Text()); ok {
+						b.setServer(s)
+						go say(c, "reached", s)
+						continue
+					}
+					log.Print(sc.Text())
 				}
-				if s, ok := serverLine(sc.Text()); ok {
-					b.setServer(s)
-					go say(c, "reached", s)
-					continue
+				exited <- cmd.Wait()
+			}()
+			b.soft = false
+			b.mute = func(on bool) { // squeezelite's SIGUSR1 mutes its music, SIGUSR2 plays again
+				sig := syscall.SIGUSR2
+				if on {
+					sig = syscall.SIGUSR1
 				}
-				log.Print(sc.Text())
+				_ = cmd.Process.Signal(sig)
 			}
-			exited <- cmd.Wait()
-		}()
-		b.soft = false
-		b.mute = func(on bool) { // squeezelite's SIGUSR1 mutes its music, SIGUSR2 plays again
-			sig := syscall.SIGUSR2
-			if on {
-				sig = syscall.SIGUSR1
-			}
-			_ = cmd.Process.Signal(sig)
-		}
 
+		}
 	running:
 		for {
 			select {
@@ -209,9 +222,31 @@ func main() {
 					if err := e.Decode(&ec); err != nil {
 						continue
 					}
-					if ec.ID == "restart" && ec.Press {
-						_ = cmd.Process.Kill()
-						<-exited
+					if ec.ID == "restart" && ec.Press && !off {
+						kill()
+						break running
+					}
+					if on, ok := ec.State.(bool); ok && ec.ID == "player" {
+						go say(c, "player", on)
+						if on != off {
+							continue // as it is already
+						}
+						texts["player"] = "on"
+						if !on {
+							texts["player"] = "off"
+						}
+						if err := saveTexts(texts); err != nil {
+							log.Print("texts: ", err)
+						}
+						if on {
+							b.switchOn()
+							break running
+						}
+						b.switchOff()
+						kill()
+						for len(gains) > 0 { // what the server said while it switched the player off
+							<-gains
+						}
 						break running
 					}
 					id, ok := strings.CutPrefix(ec.ID, "text_")
@@ -225,11 +260,10 @@ func main() {
 					}
 					go say(c, ec.ID, texts[id])
 					values = overlay(settings, texts)
-					if slices.Equal(line, args(values, *server, *name, mac)) {
+					if off || slices.Equal(line, args(values, *server, *name, mac)) {
 						continue
 					}
-					_ = cmd.Process.Kill()
-					<-exited
+					kill()
 					break running
 				}
 				if e.Event != addonapi.EventSettings {
@@ -245,11 +279,10 @@ func main() {
 				settings = saved.Values
 				values = overlay(settings, texts)
 				b.setPort(values) // no restart of squeezelite needed
-				if slices.Equal(line, args(values, *server, *name, mac)) {
+				if off || slices.Equal(line, args(values, *server, *name, mac)) {
 					continue
 				}
-				_ = cmd.Process.Kill()
-				<-exited
+				kill()
 				break running
 			}
 		}

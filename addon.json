@@ -1,6 +1,6 @@
 {
   "id": "techo5-squeezelite",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "command": ["techo5-squeezelite"],
   "files": ["player"],
   "ports": [{"proto": "udp", "port": 3484, "why": "The Lyrion server's answer when the player looks for it (no server address set)."}],
@@ -14,6 +14,7 @@
     {"key": "web_port", "label": "Lyrion web port (9000)", "type": "number", "min": 1, "max": 65535, "step": 1}
   ]},
   "entities": [
+    {"domain": "switch", "id": "player", "name": "Player", "icon": "mdi:power"},
     {"domain": "sensor", "id": "reached", "name": "Connected to", "text": true, "icon": "mdi:server"},
     {"domain": "text", "id": "text_server", "name": "Lyrion server", "max": 100, "icon": "mdi:server-network"},
     {"domain": "text", "id": "text_name", "name": "Player name", "max": 60, "icon": "mdi:rename"},

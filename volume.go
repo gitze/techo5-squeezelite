@@ -142,6 +142,28 @@ type bridge struct {
 	settling  *time.Timer
 	soft      bool       // the music is muted, here in squeezelite
 	mute      func(bool) // mutes or unmutes squeezelite's music
+	off       bool       // the player is switched off: a gain still settling is not for the device
+	keepUntil time.Time  // until then the first volume from the server is answered with the device's
+}
+
+// switchOff tells the server the player is off, so that it does not go on playing by itself when it is back,
+// and leaves the device's volume alone from here on.
+func (b *bridge) switchOff() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.off = true
+	if b.server != "" {
+		b.command("power", 0)
+	}
+	b.server = ""
+}
+
+// switchOn keeps the volume the device has now: the server gets it, not the other way round.
+// shortcut: for 30 s; a server that is found later sets its own volume, as after any start.
+func (b *bridge) switchOn() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.off, b.keepUntil = false, time.Now().Add(30*time.Second)
 }
 
 func newBridge(c *addonapi.Client, mac string) *bridge {
@@ -184,9 +206,20 @@ func (b *bridge) fromServer(gain uint32) {
 		percent, muted, err := b.query()
 		b.mu.Lock()
 		defer b.mu.Unlock()
+		if b.off {
+			return
+		}
 		if err != nil { // the server's web port does not answer: the gain's own volume
 			log.Print("server query: ", err)
 			percent, muted = gainPercent(gain)
+		}
+		if b.seen && time.Now().Before(b.keepUntil) {
+			b.softMute(muted)
+			percent = int(math.Round(b.lastVol * 100))
+			b.pushedVol, b.pushedMut, b.pushedAt = percent, muted, time.Now()
+			b.push(&percent, nil)
+			b.keepUntil = time.Time{}
+			return
 		}
 		b.applyServer(percent, muted)
 	})
@@ -288,32 +321,34 @@ func (b *bridge) fromDevice(st addonapi.DeviceState) {
 
 func abs(n int) int { return max(n, -n) }
 
-// rpc sets the server's volume and mute for this player over Lyrion's JSON-RPC, on its web port.
-// shortcut: no login; give it settings when a server has a password.
+// rpc sets the server's volume and mute for this player.
 func (b *bridge) rpc(volume *int, muting *bool) {
-	call := func(cmd ...any) {
-		body, _ := json.Marshal(map[string]any{"id": 1, "method": "slim.request", "params": []any{b.mac, cmd}})
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, webURL(b.server, b.port), bytes.NewReader(body))
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			log.Print("server volume: ", err)
-			return
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			log.Print("server volume: ", resp.Status)
-		}
-	}
 	if muting != nil && !*muting {
-		call("mixer", "muting", 0) // unmute first, or the volume sets under a mute
+		b.command("mixer", "muting", 0) // unmute first, or the volume sets under a mute
 	}
 	if volume != nil {
-		call("mixer", "volume", *volume)
+		b.command("mixer", "volume", *volume)
 	}
 	if muting != nil && *muting {
-		call("mixer", "muting", 1)
+		b.command("mixer", "muting", 1)
+	}
+}
+
+// command is one command for this player over Lyrion's JSON-RPC, on its web port.
+// shortcut: no login; give it settings when a server has a password.
+func (b *bridge) command(cmd ...any) {
+	body, _ := json.Marshal(map[string]any{"id": 1, "method": "slim.request", "params": []any{b.mac, cmd}})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, webURL(b.server, b.port), bytes.NewReader(body))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		log.Print("server ", cmd[0], ": ", err)
+		return
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		log.Print("server ", cmd[0], ": ", resp.Status)
 	}
 }
 

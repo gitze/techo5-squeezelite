@@ -289,3 +289,56 @@ func TestWebPort(t *testing.T) {
 		t.Error(b.port)
 	}
 }
+
+func TestSwitchedOffTellsTheServerAndLeavesTheDevice(t *testing.T) {
+	var sent []string
+	old := http.DefaultClient.Transport
+	defer func() { http.DefaultClient.Transport = old }()
+	http.DefaultClient.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		sent = append(sent, string(body))
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})
+	b, c := newTest()
+	b.settle = 20 * time.Millisecond
+	b.query = func() (int, bool, error) { return 80, false, nil }
+	b.fromServer(serverGain(80)) // still settling when it is switched off
+	b.switchOff()
+	time.Sleep(60 * time.Millisecond)
+	if len(sent) != 1 || !strings.Contains(sent[0], `["power",0]`) {
+		t.Errorf("the server was told %v", sent)
+	}
+	b.fromDevice(addonapi.DeviceState{Volume: 0.25})
+	if len(c.set) != 0 || len(c.vols) != 0 {
+		t.Errorf("switched off: device %v, server %v", c.set, c.vols)
+	}
+}
+
+func TestSwitchedOnKeepsTheDevicesVolume(t *testing.T) {
+	b, c := newTest()
+	b.settle = time.Millisecond
+	percent := 60
+	b.query = func() (int, bool, error) { return percent, false, nil }
+	gain := func() {
+		b.fromServer(serverGain(percent))
+		time.Sleep(30 * time.Millisecond)
+		b.mu.Lock() // what the timer did is done
+		defer b.mu.Unlock()
+	}
+	b.server = "" // nobody to tell
+	b.switchOff()
+	b.fromDevice(addonapi.DeviceState{Volume: 0.3})
+	b.switchOn()
+	b.setServer("lms")
+	gain()
+	if len(c.set) != 0 || len(c.vols) != 1 || c.vols[0] != 30 {
+		t.Fatalf("device %v, server %v", c.set, c.vols)
+	}
+	percent = 30
+	gain() // the server saying it back
+	percent = 80
+	gain() // a volume set at the server counts again
+	if len(c.set) != 1 || *c.set[0].Level != 80 {
+		t.Errorf("then: device %v", c.set)
+	}
+}

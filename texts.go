@@ -14,7 +14,8 @@ var textIDs = []string{"server", "name"}
 
 func textFile() string { return filepath.Join(os.Getenv("TECHO5_ADDON_STATE"), "texts.json") }
 
-// loadTexts reads what was typed in Home Assistant; a missing or broken file is no texts.
+// loadTexts reads what was set in Home Assistant: the texts, and "player", which is "off" while the player is
+// switched off; a missing or broken file is no texts.
 func loadTexts() map[string]string {
 	t := map[string]string{}
 	if b, err := os.ReadFile(textFile()); err == nil {

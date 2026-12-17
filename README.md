@@ -5,7 +5,7 @@ A [squeezelite](https://github.com/ralph-irving/squeezelite) add-on for
 [Lyrion Music Server](https://lyrion.org) (formerly Logitech Media Server, "Squeezebox server"), which can
 play in sync with your other players.
 
-**Status: not in the add-on catalog yet.** Version 0.5.0 runs on TECHO5 **1.0.107** (`dot-v1.0.107`) or newer,
+**Status: not in the add-on catalog yet.** Version 0.6.0 runs on TECHO5 **1.0.107** (`dot-v1.0.107`) or newer,
 [installed by hand](#install-by-hand): its text fields in Home Assistant need it. Versions 0.3.x run on
 **1.0.103** or newer, the first release with both `audio.play` and `volume.set`.
 
@@ -95,6 +95,11 @@ Saving restarts the player; no reboot is needed.
 Home Assistant shows **Lyrion server** and **Player name** too, with the device's other entities. A text entered
 there wins over the setup page; emptied, the setup page's value counts again. Also there: the server the player
 is connected to, the output delay, and a button that restarts the player.
+
+The **Player** switch there turns the player off and on while the add-on stays installed. Off, it stops at once
+and leaves the server, which is told that it is off; an alarm set on the server does not ring on this device. The
+switch keeps its position over a reboot. Back on, the device keeps its own volume and music does not go on by
+itself: play something, or turn the player on at the server.
 
 ## Use it
 
