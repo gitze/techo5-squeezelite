@@ -1,0 +1,7 @@
+squeezelite, https://github.com/ralph-irving/squeezelite (commit b02a9ac77794c9914fa2b70caa98010e9f23cc2d)
+GPL-3.0-or-later; the license text is in GPL-3.0.txt.
+
+(c) Adrian Smith 2012-2015, triode1@btinternet.com
+    Ralph Irving 2015-2026, ralph_irving@hotmail.com
+
+The patches in squeezelite/*.patch are under the same license.
