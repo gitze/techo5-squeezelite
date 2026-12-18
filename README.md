@@ -76,6 +76,8 @@ A server or name entered in Home Assistant wins. Empty it there, and the setup p
 
 ## Good to know
 
+- **Player ID:** the player tells Lyrion the Echo's Wi-Fi MAC address (`wlan0`) as its ID, so Lyrion keeps its
+  settings for the Echo across restarts and updates.
 - **Volume steps:** the Echo has 30 steps, so Lyrion's volume settles on the nearest one (22 % becomes 23 %, for example).
 - **Mute in Lyrion** mutes the music only; the Echo still talks. Changing the volume ends it.
 - **Lyrion is not paused** while the Echo needs the speaker for something else, such as a call or other music. What would have
@@ -142,4 +144,6 @@ python3 squeezelite/test-squeezelite.py --addon qemu-arm bin/player
 - **[TECHO5](https://github.com/HuskerMinion/techo5)** by HuskerMinion and contributors: the firmware this add-on runs on, and the
   add-on API it uses.
 
-The add-on is MIT licensed, squeezelite GPL-3.0-or-later; see `LICENSE` and `NOTICE`.
+The add-on is MIT licensed, squeezelite GPL-3.0-or-later; see `LICENSE` and `NOTICE`. The license texts of
+everything linked into the two binaries are in [`LICENSES/`](LICENSES/), and [`SOURCES.md`](SOURCES.md) lists
+each library with its version and where its source is.
