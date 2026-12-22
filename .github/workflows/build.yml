@@ -35,7 +35,7 @@ jobs:
       - name: Tools for squeezelite
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -qq ffmpeg qemu-user
+          sudo apt-get install -qq ffmpeg qemu-user strace
           curl -fsSL -o /tmp/zig.tar.xz https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
           echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  /tmp/zig.tar.xz" | sha256sum -c -
           mkdir -p "$HOME/zig" && tar -xf /tmp/zig.tar.xz -C "$HOME/zig"
@@ -48,6 +48,8 @@ jobs:
 
       - name: Test squeezelite
         run: python3 squeezelite/test-squeezelite.py --addon qemu-arm bin/player
+      - name: Test squeezelite as on a busy Echo, 10 ms slower after each write
+        run: python3 squeezelite/test-squeezelite.py --addon strace -f -qq -o /dev/null -e trace=writev,sendto -e inject=writev,sendto:delay_exit=10000 qemu-arm bin/player
 
       - name: Attest build provenance
         if: startsWith(github.ref, 'refs/tags/v') && !github.event.repository.private

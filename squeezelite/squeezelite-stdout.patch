@@ -100,22 +100,33 @@
  static int _stdout_write_frames(frames_t out_frames, bool silence, s32_t gainL, s32_t gainR, u8_t flags,
  								s32_t cross_gain_in, s32_t cross_gain_out, s32_t **cross_ptr) {
  
-@@ -83,6 +166,7 @@
+@@ -82,7 +165,16 @@
+ 	return (int)out_frames;
  }
  
++// The numbers the server's elapsed time is made of: played frames have been written, and all but the delay heard by now.
++static void _publish(frames_t played, u32_t at) {
++	output.device_frames = _stdout_delay(output.current_sample_rate);
++	output.updated = at;
++	output.frames_played_dmp = played;
++}
++
  static void *output_thread(void *vargp) {
 +	unsigned quiet = 0;
++	u32_t woke = 0; // when the socket last took more
  
  	LOCK;
  
-@@ -104,17 +188,38 @@
+@@ -104,17 +196,54 @@
  
  		LOCK;
  
 -		output.device_frames = 0;
-+		output.device_frames = _stdout_delay(output.current_sample_rate);
- 		output.updated = gettime_ms();
- 		output.frames_played_dmp = output.frames_played;
+-		output.updated = gettime_ms();
+-		output.frames_played_dmp = output.frames_played;
++		frames_t played = output.frames_played;
++		if (!connected) woke = gettime_ms();
++		if (!connected || played < output.frames_played_dmp) _publish(played, gettime_ms()); // a new track at once
  
 -		_output_frames(FRAME_BLOCK);
 +		// Whole blocks: _output_frames ends one early for silence and at a track start, and all that follow
@@ -128,6 +139,7 @@
 +		// Stopped, paused or still buffering: write nothing rather than silence, so the reader sees the
 +		// player go quiet and gives the speaker to whatever else wants it.
 +		bool idle = output.state <= OUTPUT_BUFFER;
++		if (idle) _publish(played, gettime_ms());
 +
  		UNLOCK;
  
@@ -142,16 +154,31 @@
 +			if (addon_audio.sun_family && !addon_connect()) {
 +				// Nobody to take it: drop it at the pace it would have played.
 +				usleep((useconds_t)(buffill * 1000000ULL / output.current_sample_rate));
-+			} else if (fwrite(buf, bytes_per_frame, buffill, stdout) != buffill || fflush(stdout) != 0) {
-+				clearerr(stdout);
-+				addon_close();
-+				usleep(100000); // not round and round a socket that closes on us
++			} else {
++				size_t len = buffill * bytes_per_frame, sent = 0;
++				if (connected) {
++					// The socket takes several blocks in a row and then none for a while. The delay told is that with all
++					// of them written, as the first was: numbers given out in between would be up to 128 ms behind.
++					ssize_t n = send(STDOUT_FILENO, buf, len, MSG_DONTWAIT);
++					if (n > 0) sent = n;
++					if (sent < len) {
++						LOCK;
++						_publish(played, woke);
++						UNLOCK;
++					}
++				}
++				if (fwrite((u8_t *)buf + sent, 1, len - sent, stdout) != len - sent || fflush(stdout) != 0) {
++					clearerr(stdout);
++					addon_close();
++					usleep(100000); // not round and round a socket that closes on us
++				}
++				if (sent < len) woke = gettime_ms();
 +			}
 +			buffill = 0;
  		}
  
  	}
-@@ -135,11 +240,15 @@
+@@ -135,11 +264,15 @@
  		return;
  	}
  	buffill = 0;
@@ -168,7 +195,7 @@
  	output.write_cb = &_stdout_write_frames;
  	output.rate_delay = rate_delay;
  
-@@ -181,3 +290,23 @@
+@@ -181,3 +314,23 @@
  
  	output_close_common();
  }
