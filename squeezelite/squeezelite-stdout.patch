@@ -1,18 +1,23 @@
 --- a/output_stdout.c
 +++ b/output_stdout.c
-@@ -23,6 +23,11 @@
+@@ -23,8 +23,15 @@
  
  #include "squeezelite.h"
  
+-#define FRAME_BLOCK MAX_SILENCE_FRAMES
 +#include <fcntl.h>
 +#include <sys/ioctl.h>
 +#include <sys/socket.h>
 +#include <sys/un.h>
-+
- #define FRAME_BLOCK MAX_SILENCE_FRAMES
  
++// A multiple of what the Echos' sound cards take at a time, 768 or 1024 frames: otherwise the card empties
++// its buffers to another level at each block, and the one delay told for them is wrong by up to 11 ms.
++#define FRAME_BLOCK 3072
++
  static log_level loglevel;
-@@ -45,6 +50,82 @@
+ 
+ static bool running = true;
+@@ -45,6 +52,82 @@
  static unsigned buffill;
  static int bytes_per_frame;
  
@@ -95,7 +100,7 @@
  static int _stdout_write_frames(frames_t out_frames, bool silence, s32_t gainL, s32_t gainR, u8_t flags,
  								s32_t cross_gain_in, s32_t cross_gain_out, s32_t **cross_ptr) {
  
-@@ -83,6 +164,7 @@
+@@ -83,6 +166,7 @@
  }
  
  static void *output_thread(void *vargp) {
@@ -103,7 +108,7 @@
  
  	LOCK;
  
-@@ -104,17 +186,33 @@
+@@ -104,17 +188,38 @@
  
  		LOCK;
  
@@ -112,7 +117,13 @@
  		output.updated = gettime_ms();
  		output.frames_played_dmp = output.frames_played;
  
- 		_output_frames(FRAME_BLOCK);
+-		_output_frames(FRAME_BLOCK);
++		// Whole blocks: _output_frames ends one early for silence and at a track start, and all that follow
++		// would lie differently on the card. Eight rounds are plenty, one may give nothing (a track start).
++		for (int i = 0; i < 8 && buffill < FRAME_BLOCK; i++) {
++			frames_t want = min(FRAME_BLOCK - buffill, MAX_SILENCE_FRAMES);
++			if (_output_frames(want) < want && output.state == OUTPUT_START_AT) output.state = OUTPUT_RUNNING; // silent up to start_at
++		}
  
 +		// Stopped, paused or still buffering: write nothing rather than silence, so the reader sees the
 +		// player go quiet and gives the speaker to whatever else wants it.
@@ -140,7 +151,7 @@
  		}
  
  	}
-@@ -135,11 +233,15 @@
+@@ -135,11 +240,15 @@
  		return;
  	}
  	buffill = 0;
@@ -153,11 +164,11 @@
 -	output.start_frames = FRAME_BLOCK * 2;
 +	// More than the pipe holds (16k frames): an empty pipe takes that much at once as a track starts, and
 +	// would run the buffer dry into a gap while the decoder is still warming up.
-+	output.start_frames = FRAME_BLOCK * 10;
++	output.start_frames = 20480;
  	output.write_cb = &_stdout_write_frames;
  	output.rate_delay = rate_delay;
  
-@@ -181,3 +283,23 @@
+@@ -181,3 +290,23 @@
  
  	output_close_common();
  }

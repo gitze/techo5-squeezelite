@@ -15,7 +15,7 @@ import (
 const (
 	rate      = 48000
 	frameSize = 4                // 16-bit stereo
-	block     = 2048 * frameSize // squeezelite's largest write
+	block     = 3072 * frameSize // squeezelite's writes: FRAME_BLOCK in squeezelite-stdout.patch
 )
 
 // socketBytes is how much a connection like squeezelite's to audio.sock holds while nobody reads: the
