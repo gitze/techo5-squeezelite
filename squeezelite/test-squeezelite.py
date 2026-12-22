@@ -131,14 +131,19 @@ def elapsed():
     raise AssertionError('no status')
 
 
-def position(seconds=3):
-    """How far the elapsed time the server is told runs from the player's clock, in ms: the middle, and how far it steps."""
+def offsets(seconds):
+    """How far the elapsed time the server is told runs from the player's clock, in ms, sorted."""
     before = len(stats)
     end = time.time() + seconds
     while time.time() < end:
         strm(b't')
         time.sleep(0.037)
-    off = sorted(ms - at for event, ms, at in stats[before:] if event == b'STMt')
+    return sorted(ms - at for event, ms, at in stats[before:] if event == b'STMt')
+
+
+def position(seconds=3):
+    """The middle of the offsets, and how far they step."""
+    off = offsets(seconds)
     return statistics.median(off), off[len(off) * 9 // 10] - off[len(off) // 10]
 
 
@@ -183,6 +188,9 @@ try:
         time.sleep(3)
         at, steps = position()
         check(steps < 4, 'the elapsed time runs evenly on a card that takes %d frames at a time (steps of %.1f ms)' % (CARD, steps))
+        off = offsets(8)
+        wrong = [round(ms - at) for ms in off if abs(ms - at) > 20]
+        check(not wrong, 'none of %d elapsed times is far off (off by %s ms)' % (len(off), wrong[:8]))
         for ms in (10, 5, 7):  # what the server sends to bring a player back in step
             strm(b'p', gain=ms)
             time.sleep(1)
