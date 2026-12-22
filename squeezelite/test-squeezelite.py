@@ -9,19 +9,20 @@ in the elapsed time the server is told.
 --addon first checks the TECHO5 add-on's way instead: 48 kHz into audio.sock beside TECHO5_ADDON_API,
 connected only while something plays.
 """
-import array, http.server, os, socket, struct, subprocess, sys, tempfile, threading, time
+import array, http.server, os, socket, statistics, struct, subprocess, sys, tempfile, threading, time
 
 cmd = sys.argv[1:]
 addon = cmd[:1] == ['--addon']
 if addon:
     cmd = cmd[1:]
 RATE = 48000 if addon else 44100
+CARD = 768  # frames an Echo Show's or an Echo Dot 5's sound card takes at a time; the others take 1024
 tmp = tempfile.mkdtemp()
 SECONDS = 4
 # flac and mp3 at rates squeezelite has to resample, and one it need not.
 FILES = {'f': ('a.flac', 48000), 'm': ('a.mp3', 22050), 'o': ('a.ogg', 44100)}
-for name, rate in FILES.values():
-    subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=%d:duration=%d' % (rate, SECONDS),
+for name, rate, seconds in [(*f, SECONDS) for f in FILES.values()] + [('long.flac', 48000, 30)]:
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=%d:duration=%d' % (rate, seconds),
                     '-ac', '2', os.path.join(tmp, name)], check=True)
 
 
@@ -56,7 +57,7 @@ def audio_from_connections():
         live[0] += 1
         live[1] += 1
         with c:
-            while b := c.recv(4096):
+            while b := c.recv(CARD * 4, socket.MSG_WAITALL):
                 yield b
         live[1] -= 1
 
@@ -79,7 +80,7 @@ def play_at_real_time():
 threading.Thread(target=play_at_real_time, daemon=True).start()
 slim.settimeout(20)
 conn, _ = slim.accept()
-stats = []
+stats = []  # event, elapsed ms, the player's clock in ms when it said so
 
 
 def read_exact(n):
@@ -98,7 +99,7 @@ def listen():
             op, n = struct.unpack('>4sI', read_exact(8))
             body = read_exact(n)
             if op == b'STAT':
-                stats.append((body[:4], struct.unpack('>I', body[43:47])[0]))
+                stats.append((body[:4], struct.unpack('>I', body[43:47])[0], struct.unpack('>I', body[25:29])[0]))
     except (EOFError, OSError):
         pass
 
@@ -123,11 +124,22 @@ def elapsed():
     before = len(stats)
     strm(b't')
     for _ in range(100):
-        for event, ms in stats[before:]:
+        for event, ms, _ in stats[before:]:
             if event == b'STMt':
                 return ms
         time.sleep(0.02)
     raise AssertionError('no status')
+
+
+def position(seconds=3):
+    """How far the elapsed time the server is told runs from the player's clock, in ms: the middle, and how far it steps."""
+    before = len(stats)
+    end = time.time() + seconds
+    while time.time() < end:
+        strm(b't')
+        time.sleep(0.037)
+    off = sorted(ms - at for event, ms, at in stats[before:] if event == b'STMt')
+    return statistics.median(off), off[len(off) * 9 // 10] - off[len(off) // 10]
 
 
 def check(ok, what):
@@ -166,6 +178,28 @@ try:
         if addon:
             check(live[1] == 0, '%s: the speaker is given back (%d connections made)' % (name, live[0]))
 
+    if addon:
+        strm(b's', 'f', header=b'GET /long.flac HTTP/1.0\r\n\r\n')
+        time.sleep(3)
+        at, steps = position()
+        check(steps < 4, 'the elapsed time runs evenly on a card that takes %d frames at a time (steps of %.1f ms)' % (CARD, steps))
+        for ms in (10, 5, 7):  # what the server sends to bring a player back in step
+            strm(b'p', gain=ms)
+            time.sleep(1)
+            now, _ = position(1.5)
+            check(abs(at - now - ms) < 3, 'a pause of %d ms moves the elapsed time by %.1f ms' % (ms, at - now))
+            at = now
+        strm(b'p')
+        time.sleep(1)
+        got.clear()
+        elapsed()
+        began = time.time()
+        strm(b'u', gain=stats[-1][2] + 300)  # start at that time on the player's clock
+        while not any(got) and time.time() < began + 5:
+            time.sleep(0.005)
+        late = (time.time() - began) * 1000 - 300
+        check(0 <= late < 250, 'a start at a set time is heard %d ms after it' % late)
+
     strm(b'q')
     time.sleep(0.5)
     strm(b's', 'f', header=b'GET /a.flac HTTP/1.0\r\n\r\n')
@@ -173,7 +207,7 @@ try:
     plain = elapsed()
     with open(delay, 'w') as f:  # one second still to be heard, as of a moment from now
         f.write('%d %d\n' % (1_000_000_000, time.time_ns() + 500_000_000))
-    time.sleep(0.15)
+    time.sleep(0.3)  # squeezelite looks at it with each lot it writes, up to 0.2 s apart
     with open(delay, 'w') as f:
         f.write('%d %d\n' % (1_000_000_000, time.time_ns()))
     delayed = elapsed()
