@@ -118,6 +118,25 @@ func main() {
 	if err != nil {
 		log.Print("the socket's share of the delay: ", err)
 	}
+	board := c.Welcome().Device.Board
+	if _, ok := late[board]; !ok {
+		log.Printf("board %q: not known how late its speaker is beyond what the device says, adding nothing", board)
+	}
+	deviceMs, told := 0, int64(-1)
+	tellDelay := func() {
+		more := lateMs(board, deviceMs, jackPlugged(jackState))
+		ns := delayNanos(deviceMs+more, socket)
+		if ns == told {
+			return
+		}
+		told = ns
+		log.Printf("output delay %d ms (device %d ms, speaker %d ms more)", ns/1_000_000, deviceMs, more)
+		if err := writeDelay(delay, ns); err != nil {
+			log.Print("the delay file: ", err)
+		}
+		go say(c, "output_delay", ns/1_000_000)
+	}
+	jack := time.NewTicker(2 * time.Second) // nobody tells an add-on that something was plugged in
 
 	settings := c.Welcome().Settings
 	texts := loadTexts()
@@ -193,6 +212,8 @@ func main() {
 				log.Fatal("squeezelite stopped: ", err) // the device starts the add-on again
 			case <-c.Done():
 				log.Fatal("the add-on API ended: ", c.Err())
+			case <-jack.C:
+				tellDelay()
 			case g := <-gains:
 				b.fromServer(g)
 			case e := <-c.Events():
@@ -208,12 +229,8 @@ func main() {
 						DelayMs int `json:"delay_ms"`
 					}
 					if err := e.Decode(&st); err == nil {
-						ns := delayNanos(st.DelayMs, socket)
-						log.Printf("output delay %d ms (device %d ms)", ns/1_000_000, st.DelayMs)
-						if err := writeDelay(delay, ns); err != nil {
-							log.Print("the delay file: ", err)
-						}
-						go say(c, "output_delay", ns/1_000_000)
+						deviceMs = st.DelayMs
+						tellDelay()
 					}
 					continue
 				}

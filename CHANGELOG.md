@@ -20,14 +20,20 @@ in 5 minutes with 0.6.1. With this version on three of them it made none in 20 m
   piCorePlayer, and Lyrion could not see it. That delay is gone.
 - **Every start alike.** Where a player lay in a group was partly chance: up to 21 ms from one start to the next, and
   Lyrion could not see it. Now the player tells its position to within about 2 ms, a few seconds after the start.
-  Measured with TECHO5's own code on a test computer, not yet with a microphone.
+  With a microphone, four starts on four Echos lay within about 1 ms.
+- **In step without setting it by hand.** An Echo's own sound tuning takes time that nobody told Lyrion: about 22 ms on the
+  Echo 2, 5 to 7 ms on the Echo Dot 2 and 5 and the Show 5 and 8 (1st gen). Now the player counts it. On other Echos it is
+  not known yet, and nothing changes.
 
 ### Good to know
 
 - Update all Echos you play in sync. This version starts a little later than 0.6.1 (about 0.04 s), so a group with both
   versions starts further apart. Lyrion puts that right within a few seconds.
-- **Output delay** in Home Assistant shows about 19 ms more than before. That is correct: the player keeps a little more
-  music ready.
+- If you set a **Player Audio Delay** in Lyrion to bring an Echo in step, set it back to 0 and listen again.
+- **Output delay** in Home Assistant shows 19 to 41 ms more than before. That is correct: the player keeps a little more
+  music ready, and counts the Echo's sound tuning.
+- With the Echo's sound tuning switched off, the Echo 2 plays about 21 ms early, the others 3 to 4 ms. Set a *Player Audio
+  Delay* there if you hear it. With something plugged into the jack the player notices by itself.
 
 ### Known issues
 

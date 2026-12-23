@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -57,4 +58,36 @@ func delayNanos(deviceMs, socket int) int64 {
 		return 0
 	}
 	return int64(deviceMs)*1_000_000 + int64(socket)*1_000_000_000/(rate*frameSize)
+}
+
+// late is how much longer than its delay_ms a board takes to be heard, in ms: its driver tuning (biscuit,
+// cronos 4, radar 21, cannoli 3), the converter (1), the resampler (cannoli 0.5), what delay_ms rounds off
+// and what is left of the block size. It is the same at every volume. device is the delay_ms that lacks
+// it: a TECHO5 that counts it itself says another, and nothing is added.
+// The tuning files themselves are in a folder only root may open.
+// shortcut: with the driver tuning switched off this is too much by its share, which no add-on is told;
+// goes when TECHO5's delay_ms holds it all.
+var late = map[string]struct{ device, ms int }{
+	"biscuit":  {191, 5},  // Echo Dot 2
+	"radar":    {191, 22}, // Echo 2
+	"cannoli":  {229, 6},  // Echo Dot 5
+	"cronos":   {165, 7},  // Echo Show 5 (2nd gen)
+	"checkers": {165, 7},  // Echo Show 5 (1st gen), as cronos by TECHO5's source; its files were not seen
+	"crown":    {165, 7},  // Echo Show 8 (1st gen), the same
+}
+
+// jackState is 1 or 2 while something is plugged into the Echo's jack; a board without one has no such file.
+const jackState = "/sys/class/switch/h2w/state"
+
+func jackPlugged(file string) bool {
+	b, err := os.ReadFile(file)
+	return err == nil && strings.TrimSpace(string(b)) != "0"
+}
+
+// lateMs is what to add to the device's delay_ms; the jack plays without the tuning.
+func lateMs(board string, deviceMs int, jack bool) int {
+	if l := late[board]; !jack && l.device == deviceMs {
+		return l.ms
+	}
+	return 0
 }
