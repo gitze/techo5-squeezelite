@@ -13,7 +13,8 @@
 # squeezelite-server.patch (says the server it reached, for the add-on), squeezelite-stdout.patch and
 # squeezelite-mute.patch (SIGUSR1 mutes the music, SIGUSR2 plays again), beside this script: with -o - it writes nothing while stopped, paused or
 # buffering, rather than silence for ever, and counts what is still to be heard (SQUEEZELITE_DELAY_FILE),
-# for the server's multiroom sync. NO_ALSA leaves out sound card output, which Alpine has no static
+# for the server's multiroom sync. squeezelite-mpg123.patch cuts the MP3 decoder's delay from the start, as
+# squeezelite does with libmad. NO_ALSA leaves out sound card output, which Alpine has no static
 # library for and the daemon does not use.
 #
 # As a TECHO5 add-on (TECHO5_ADDON_API set) the same output goes to the add-on audio socket (audio.play).
@@ -93,7 +94,7 @@ rm -rf "$FL"
 
 echo "== squeezelite $SL_COMMIT"
 unpack squeezelite.tar.gz squeezelite
-for p in squeezelite-stdout squeezelite-mute squeezelite-server squeezelite-discovery; do
+for p in squeezelite-stdout squeezelite-mute squeezelite-server squeezelite-discovery squeezelite-mpg123; do
 	(cd "$WORK/squeezelite" && patch -p1 --forward --no-backup-if-mismatch < "$HERE/$p.patch")
 done
 # In the environment, not make's command line: the Makefile adds the libraries and its own flags to these.

@@ -1,0 +1,56 @@
+--- a/mpg.c
++++ b/mpg.c
+@@ -25,10 +25,12 @@
+ 
+ #define READ_SIZE  512
+ #define WRITE_SIZE 32 * 1024
++#define MPG_DELAY 529 // samples an MP3 decoder is behind, as MAD_DELAY in mad.c
+ 
+ struct mpg {
+ 	mpg123_handle *h;
+ 	bool use16bit;
++	unsigned skip; // samples still to be cut from the start
+ #if !LINKALL
+ 	// mpg symbols to be dynamically loaded
+ 	int (* mpg123_init)(void);
+@@ -42,6 +44,7 @@
+ 	int (* mpg123_decode)(mpg123_handle *, const unsigned char *, size_t, unsigned char *, size_t, size_t *);
+ 	int (* mpg123_getformat)(mpg123_handle *, long *, int *, int *);
+ 	const char* (* mpg123_plain_strerror)(int);
++	off_t (* mpg123_framelength)(mpg123_handle *);
+ #endif
+ };
+ 
+@@ -121,6 +124,10 @@
+ 			int channels, enc;
+ 			
+ 			MPG123(m, getformat, m->h, &rate, &channels, &enc);
++
++			// Cut the decoder's delay, as mad.c does, or this player is heard 529 samples late. A Xing or Info tag with
++			// the number of frames makes mpg123 cut it itself; without one it knows of the first frame only.
++			m->skip = MPG123(m, framelength, m->h) > 1 ? 0 : MPG_DELAY;
+ 			
+ 			LOG_INFO("setting track_start");
+ 			LOCK_O_not_direct;
+@@ -149,6 +156,13 @@
+ 		}
+ 	}
+ 
++	if (m->skip && size) {
++		size_t cut = min(size / BYTES_PER_FRAME, m->skip);
++		size -= cut * BYTES_PER_FRAME;
++		memmove(write_buf, write_buf + cut * BYTES_PER_FRAME, size);
++		m->skip -= cut;
++	}
++
+ 	_buf_inc_readp(streambuf, bytes);
+ 
+ 	IF_DIRECT(
+@@ -234,6 +248,7 @@
+ 	m->mpg123_decode = dlsym(handle, "mpg123_decode");
+ 	m->mpg123_getformat = dlsym(handle, "mpg123_getformat");
+ 	m->mpg123_plain_strerror = dlsym(handle, "mpg123_plain_strerror");
++	m->mpg123_framelength = dlsym(handle, "mpg123_framelength");
+ 
+ 	if ((err = dlerror()) != NULL) {
+ 		LOG_INFO("dlerror: %s", err);		
