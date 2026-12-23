@@ -1,6 +1,6 @@
 {
   "id": "techo5-squeezelite",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "command": ["techo5-squeezelite"],
   "files": ["player"],
   "ports": [{"proto": "udp", "port": 3484, "why": "The Lyrion server's answer when the player looks for it (no server address set)."}],

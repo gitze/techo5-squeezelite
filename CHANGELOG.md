@@ -2,7 +2,7 @@
 
 Older versions: see the [releases](https://github.com/gitze/techo5-squeezelite/releases).
 
-## 0.6.2 (not released yet)
+## 0.6.2
 
 Playing in sync with other players is much steadier. In a sync group of four Echos at home, Lyrion made 19 corrections
 in 5 minutes with 0.6.1. With this version on three of them it made none in 20 minutes.
@@ -12,7 +12,8 @@ in 5 minutes with 0.6.1. With this version on three of them it made none in 20 m
 - **No more needless corrections.** On the Echo Dot 5, Show 5, Show 8 and the first Spot, the position the player told
   Lyrion jumped back and forth by about 5 ms while the music played evenly. Lyrion kept correcting what was not wrong.
 - **No more sudden skips of a whole group.** Now and then a player told a position that was up to 128 ms off. Lyrion made
-  that player skip, and then all the others after it.
+  that player skip, and then all the others after it. Three Echos played for 7 hours with this version, about 25,000
+  positions each, and none was off like that.
 - **Small corrections arrive as asked.** On the Echo Dot 2, 3 and 4, Echo 2 and 4, Input and Pop, a pause of a few
   milliseconds came out too short or too long, by 8 ms on average. Now it is right to within 1 ms.
 
@@ -22,6 +23,12 @@ in 5 minutes with 0.6.1. With this version on three of them it made none in 20 m
   versions starts further apart. Lyrion puts that right within a few seconds.
 - **Output delay** in Home Assistant shows about 22 ms more than before. That is correct: the player keeps a little more
   music ready.
+
+### Known issues
+
+- On an Echo Show 5 about 1 position in 20 is still 16 ms off (Dot 5: 1 in 500). With a *Minimum sync adjustment* of
+  10 ms Lyrion can correct that now and then. Set it to 20 ms for this player if you hear it.
+- Now and then a player starts about 0.3 s late. It is back in step after a few seconds.
 
 ### Also
 
