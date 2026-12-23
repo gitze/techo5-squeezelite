@@ -61,6 +61,8 @@ errs = []  # the add-on's standard error: the server's volume, as "techo5-volume
 if addon:
     threading.Thread(target=lambda: errs.extend(proc.stderr), daemon=True).start()
 live = [0, 0]  # connections made, connections open
+skew = 0  # frames of a period the card is into when a connection's audio reaches it: another one at each start
+taken = []  # when the card took audio, on the player's clock in ms, and how many frames it had by then
 
 
 def audio_from_connections():
@@ -69,7 +71,10 @@ def audio_from_connections():
         live[0] += 1
         live[1] += 1
         with c:
-            while b := c.recv(CARD * 4, socket.MSG_WAITALL):
+            n = skew or CARD
+            while b := c.recv(n * 4, socket.MSG_WAITALL):
+                n = CARD
+                taken.append((time.monotonic() * 1000, (len(got) + len(b)) // 4))
                 yield b
         live[1] -= 1
 
@@ -221,6 +226,19 @@ try:
             now, _ = position(1.5)
             check(abs(at - now - ms) < 3, 'a pause of %d ms moves the elapsed time by %.1f ms' % (ms, at - now))
             at = now
+        # The card takes audio in periods, and where in one a stream begins is chance. The elapsed time must not show it.
+        off = []
+        for skew in 0, CARD // 4, CARD // 2, CARD * 3 // 4:
+            strm(b'q')
+            time.sleep(1)
+            got.clear()
+            strm(b's', 'f', header=b'GET /long.flac HTTP/1.0\r\n\r\n')
+            time.sleep(5)
+            taken.clear()
+            told, _ = position(1)
+            first = next(i for i, v in enumerate(array.array('h', bytes(got[:RATE * 4]))[0::2]) if v)
+            off.append(told - statistics.median((n - first) * 1000 / RATE - ms for ms, n in taken[:]))
+        check(max(off) - min(off) < 4, 'told and heard differ by the same at every start: %s ms' % ', '.join('%.1f' % o for o in off))
         strm(b'p')
         time.sleep(1)
         got.clear()

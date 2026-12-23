@@ -1,6 +1,6 @@
 --- a/output_stdout.c
 +++ b/output_stdout.c
-@@ -23,8 +23,15 @@
+@@ -23,8 +23,17 @@
  
  #include "squeezelite.h"
  
@@ -10,14 +10,16 @@
 +#include <sys/socket.h>
 +#include <sys/un.h>
  
-+// A multiple of what the Echos' sound cards take at a time, 768 or 1024 frames: otherwise the card empties
-+// its buffers to another level at each block, and the one delay told for them is wrong by up to 11 ms.
-+#define FRAME_BLOCK 3072
++// How full the buffers up to an Echo's sound card are when the socket takes more depends on where in the card's
++// period (768, 960 or 1024 frames) a block ends, by up to 21 ms. With a multiple of the period that is chance at each
++// start and stays so. With this size it goes through the whole period, and _level() takes the average.
++#define FRAME_BLOCK 3028
++#define LEVELS 32 // about 6 s
 +
  static log_level loglevel;
  
  static bool running = true;
-@@ -45,6 +52,82 @@
+@@ -45,6 +54,102 @@
  static unsigned buffill;
  static int bytes_per_frame;
  
@@ -60,6 +62,26 @@
 +static struct sockaddr_un addon_audio;
 +static bool connected;
 +
++// How far the frames written are ahead of the clock, each time the socket took more: by how much the last one is
++// above the average. Another level for good (the card ran dry) starts the average anew, a late wake-up does not count.
++static long long levels[LEVELS];
++static unsigned levels_n, levels_far;
++
++static int _level(long long written, u32_t at, unsigned rate) {
++	long long level = written - (long long)at * rate / 1000, sum = 0;
++	unsigned n = min(levels_n, LEVELS);
++
++	for (unsigned i = 0; i < n; i++) sum += levels[i] - level;
++	if (n && llabs(sum / n) > rate * 3 / 100) {
++		if (++levels_far < 2) return -(int)(sum / n);
++		levels_n = n = 0;
++		sum = 0;
++	}
++	levels_far = 0;
++	levels[levels_n++ % LEVELS] = level;
++	return n ? -(int)(sum / (n + 1)) : 0;
++}
++
 +static void addon_init(void) {
 +	const char *api = getenv("TECHO5_ADDON_API");
 +	const char *slash = api ? strrchr(api, '/') : NULL;
@@ -100,13 +122,18 @@
  static int _stdout_write_frames(frames_t out_frames, bool silence, s32_t gainL, s32_t gainR, u8_t flags,
  								s32_t cross_gain_in, s32_t cross_gain_out, s32_t **cross_ptr) {
  
-@@ -82,7 +165,16 @@
+@@ -82,7 +187,22 @@
  	return (int)out_frames;
  }
  
 +// The numbers the server's elapsed time is made of: played frames have been written, and all but the delay heard by now.
-+static void _publish(frames_t played, u32_t at) {
-+	output.device_frames = _stdout_delay(output.current_sample_rate);
++static void _publish(frames_t played, u32_t at, int above) {
++	int delay = (int)_stdout_delay(output.current_sample_rate) + above;
++	if (delay < 0) { // a device that does not say its delay
++		played -= delay;
++		delay = 0;
++	}
++	output.device_frames = delay;
 +	output.updated = at;
 +	output.frames_played_dmp = played;
 +}
@@ -114,10 +141,11 @@
  static void *output_thread(void *vargp) {
 +	unsigned quiet = 0;
 +	u32_t woke = 0; // when the socket last took more
++	long long written = 0;
  
  	LOCK;
  
-@@ -104,17 +196,54 @@
+@@ -104,17 +224,56 @@
  
  		LOCK;
  
@@ -126,7 +154,7 @@
 -		output.frames_played_dmp = output.frames_played;
 +		frames_t played = output.frames_played;
 +		if (!connected) woke = gettime_ms();
-+		if (!connected || played < output.frames_played_dmp) _publish(played, gettime_ms()); // a new track at once
++		if (!connected || played < output.frames_played_dmp) _publish(played, gettime_ms(), 0); // a new track at once
  
 -		_output_frames(FRAME_BLOCK);
 +		// Whole blocks: _output_frames ends one early for silence and at a track start, and all that follow
@@ -139,7 +167,7 @@
 +		// Stopped, paused or still buffering: write nothing rather than silence, so the reader sees the
 +		// player go quiet and gives the speaker to whatever else wants it.
 +		bool idle = output.state <= OUTPUT_BUFFER;
-+		if (idle) _publish(played, gettime_ms());
++		if (idle) _publish(played, gettime_ms(), 0);
 +
  		UNLOCK;
  
@@ -147,6 +175,7 @@
 -			fwrite(buf, bytes_per_frame, buffill, stdout);
 +		if (idle) {
  			buffill = 0;
++			levels_n = 0;
 +			usleep(10000);
 +			if (addon_audio.sun_family && ++quiet == 50) addon_close();
 +		} else if (buffill) {
@@ -163,7 +192,7 @@
 +					if (n > 0) sent = n;
 +					if (sent < len) {
 +						LOCK;
-+						_publish(played, woke);
++						_publish(played, woke, _level(written, woke, output.current_sample_rate));
 +						UNLOCK;
 +					}
 +				}
@@ -173,12 +202,13 @@
 +					usleep(100000); // not round and round a socket that closes on us
 +				}
 +				if (sent < len) woke = gettime_ms();
++				written += buffill;
 +			}
 +			buffill = 0;
  		}
  
  	}
-@@ -135,11 +264,15 @@
+@@ -135,11 +294,15 @@
  		return;
  	}
  	buffill = 0;
@@ -195,7 +225,7 @@
  	output.write_cb = &_stdout_write_frames;
  	output.rate_delay = rate_delay;
  
-@@ -181,3 +314,23 @@
+@@ -181,3 +344,23 @@
  
  	output_close_common();
  }

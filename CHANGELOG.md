@@ -18,12 +18,15 @@ in 5 minutes with 0.6.1. With this version on three of them it made none in 20 m
   milliseconds came out too short or too long, by 8 ms on average. Now it is right to within 1 ms.
 - **Radio in step with other players.** MP3 stations played about 11 ms later than on other players, for example
   piCorePlayer, and Lyrion could not see it. That delay is gone.
+- **Every start alike.** Where a player lay in a group was partly chance: up to 21 ms from one start to the next, and
+  Lyrion could not see it. Now the player tells its position to within about 2 ms, a few seconds after the start.
+  Measured with TECHO5's own code on a test computer, not yet with a microphone.
 
 ### Good to know
 
 - Update all Echos you play in sync. This version starts a little later than 0.6.1 (about 0.04 s), so a group with both
   versions starts further apart. Lyrion puts that right within a few seconds.
-- **Output delay** in Home Assistant shows about 22 ms more than before. That is correct: the player keeps a little more
+- **Output delay** in Home Assistant shows about 19 ms more than before. That is correct: the player keeps a little more
   music ready.
 
 ### Known issues
