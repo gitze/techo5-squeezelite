@@ -16,6 +16,8 @@ in 5 minutes with 0.6.1. With this version on three of them it made none in 20 m
   positions each, and none was off like that.
 - **Small corrections arrive as asked.** On the Echo Dot 2, 3 and 4, Echo 2 and 4, Input and Pop, a pause of a few
   milliseconds came out too short or too long, by 8 ms on average. Now it is right to within 1 ms.
+- **Radio in step with other players.** MP3 stations played about 11 ms later than on other players, for example
+  piCorePlayer, and Lyrion could not see it. That delay is gone.
 
 ### Good to know
 

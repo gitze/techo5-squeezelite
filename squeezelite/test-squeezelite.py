@@ -24,6 +24,18 @@ FILES = {'f': ('a.flac', 48000), 'm': ('a.mp3', 22050), 'o': ('a.ogg', 44100)}
 for name, rate, seconds in [(*f, SECONDS) for f in FILES.values()] + [('long.flac', 48000, 30)]:
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=%d:duration=%d' % (rate, seconds),
                     '-ac', '2', os.path.join(tmp, name)], check=True)
+# A pulse at PULSE s in an MP3: without a tag, as a station sends it, and with a tag that has the number of frames but not
+# the encoder's delay. The encoder puts it 576 samples later, and the player must add none of its own (mad.c adds none).
+PULSE = 0.5
+for name, xing in ('bare.mp3', '0'), ('tag.mp3', '1'):
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'aevalsrc=0.8*exp(-pow((t-%g)*4000\\,2)):s=%d:d=2' % (PULSE, RATE),
+                    '-ac', '2', '-b:a', '128k', '-id3v2_version', '0', '-write_xing', xing, os.path.join(tmp, name)], check=True)
+with open(os.path.join(tmp, 'tag.mp3'), 'r+b') as f:
+    b = f.read(400)
+    at = next(b.index(t) for t in (b'Info', b'Xing') if t in b)
+    assert b[at + 7] == 15, 'a tag with all its fields'
+    f.seek(at + 120)  # past the tag's own fields: the encoder's name and delays
+    f.write(bytes(36))
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -182,6 +194,18 @@ try:
         check(len(got) == n, '%s: quiet once the track has ended' % name)
         if addon:
             check(live[1] == 0, '%s: the speaker is given back (%d connections made)' % (name, live[0]))
+
+    for name in 'bare.mp3', 'tag.mp3':
+        strm(b'q')
+        time.sleep(0.5)
+        got.clear()
+        strm(b's', 'm', header=('GET /%s HTTP/1.0\r\n\r\n' % name).encode())
+        time.sleep(3)
+        s = array.array('h', bytes(got[:len(got) // 4 * 4]))[0::2]
+        late = max(range(len(s)), key=lambda i: s[i]) - round(PULSE * RATE)
+        check(abs(late - 576) < 5, '%s: a pulse comes %d samples late, 576 of them the encoder\'s' % (name, late))
+    strm(b'q')
+    time.sleep(0.5)
 
     if addon:
         strm(b's', 'f', header=b'GET /long.flac HTTP/1.0\r\n\r\n')
