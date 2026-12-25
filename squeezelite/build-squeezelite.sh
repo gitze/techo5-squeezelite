@@ -98,7 +98,7 @@ for p in squeezelite-stdout squeezelite-mute squeezelite-server squeezelite-disc
 	(cd "$WORK/squeezelite" && patch -p1 --forward --no-backup-if-mismatch < "$HERE/$p.patch")
 done
 # In the environment, not make's command line: the Makefile adds the libraries and its own flags to these.
-(cd "$WORK/squeezelite" && CFLAGS="-O2 -I$FL/include -I$MPG/include" LDFLAGS="-static -s -L$FL/lib -L$MPG/lib" LDADD="-lgomp -lpthread -lm -lrt" \
+(cd "$WORK/squeezelite" && CFLAGS="-Os -ffunction-sections -fdata-sections -I$FL/include -I$MPG/include" LDFLAGS="-static -s -Wl,--gc-sections -L$FL/lib -L$MPG/lib" LDADD="-lgomp -lpthread -lm -lrt" \
 	make -j"$J" CC=armcc OPTS="-DLINKALL -DRESAMPLE -DNO_MAD -DNO_ALSA" LINK_ALSA= >/dev/null)
 
 B=$WORK/squeezelite/squeezelite
