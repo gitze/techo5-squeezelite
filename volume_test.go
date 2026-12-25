@@ -3,9 +3,13 @@
 package main
 
 import (
+	"bufio"
+	"fmt"
 	"io"
-	"net/http"
+	"net"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -236,52 +240,98 @@ func TestServerSqueezeliteFoundTakesTheDevicesChanges(t *testing.T) {
 	}
 }
 
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+// lyrion is a JSON-RPC server on a local port: it hands each request body to answer and replies
+// with Content-Length (chunk 0) or chunked in pieces of chunk bytes, as HTTP/1.1.
+func lyrion(t *testing.T, chunk int, answer func(body string) string) (string, int) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				br := bufio.NewReader(c)
+				n := 0
+				for {
+					h, err := br.ReadString('\n')
+					if err != nil {
+						return
+					}
+					if h == "\r\n" {
+						break
+					}
+					if k, v, _ := strings.Cut(h, ":"); strings.EqualFold(k, "Content-Length") {
+						n, _ = strconv.Atoi(strings.TrimSpace(v))
+					}
+				}
+				body := make([]byte, n)
+				if _, err := io.ReadFull(br, body); err != nil {
+					return
+				}
+				out := answer(string(body))
+				if chunk == 0 {
+					fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(out), out)
+					return
+				}
+				fmt.Fprint(c, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+				for len(out) > 0 {
+					k := min(chunk, len(out))
+					fmt.Fprintf(c, "%X;ext=1\r\n%s\r\n", k, out[:k])
+					out = out[k:]
+				}
+				fmt.Fprint(c, "0\r\n\r\n")
+			}()
+		}
+	}()
+	a := l.Addr().(*net.TCPAddr)
+	return "127.0.0.1", a.Port
+}
 
 // Lyrion says null, not 0, for the mute of a player that was never muted.
 func TestNeverMutedPlayerIsNotMuted(t *testing.T) {
-	old := http.DefaultClient.Transport
-	defer func() { http.DefaultClient.Transport = old }()
-	http.DefaultClient.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		body, _ := io.ReadAll(r.Body)
-		answer := `{"result":{"_volume":"40"}}`
-		if strings.Contains(string(body), "muting") {
-			answer = `{"result":{"_muting":null}}`
+	for _, chunk := range []int{0, 1, 7} { // Content-Length, and chunked in pieces
+		host, port := lyrion(t, chunk, func(body string) string {
+			if strings.Contains(body, "muting") {
+				return `{"result":{"_muting":null}}`
+			}
+			return `{"result":{"_volume":"40"}}`
+		})
+		v, muted, err := (&bridge{server: host, port: port}).ask()
+		if err != nil || v != 40 || muted {
+			t.Errorf("chunk %d: got %d %v %v, want 40 false nil", chunk, v, muted, err)
 		}
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))}, nil
-	})
-	v, muted, err := (&bridge{server: "lms"}).ask()
-	if err != nil || v != 40 || muted {
-		t.Errorf("got %d %v %v, want 40 false nil", v, muted, err)
 	}
 }
 
 func TestFractionalVolumeFromASyncGroup(t *testing.T) {
-	old := http.DefaultClient.Transport
-	defer func() { http.DefaultClient.Transport = old }()
-	http.DefaultClient.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		body, _ := io.ReadAll(r.Body)
-		answer := `{"result":{"_volume":-33.568283872036}}`
-		if strings.Contains(string(body), "muting") {
-			answer = `{"result":{"_muting":"1"}}`
+	for _, chunk := range []int{0, 5} {
+		host, port := lyrion(t, chunk, func(body string) string {
+			if strings.Contains(body, "muting") {
+				return `{"result":{"_muting":"1"}}`
+			}
+			return `{"result":{"_volume":-33.568283872036}}`
+		})
+		v, muted, err := (&bridge{server: host, port: port}).ask()
+		if err != nil || v != 34 || !muted {
+			t.Errorf("chunk %d: got %d %v %v, want 34 true nil", chunk, v, muted, err)
 		}
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(answer))}, nil
-	})
-	v, muted, err := (&bridge{server: "lms"}).ask()
-	if err != nil || v != 34 || !muted {
-		t.Errorf("got %d %v %v, want 34 true nil", v, muted, err)
 	}
 }
 
 func TestWebPort(t *testing.T) {
 	b := &bridge{}
-	if got := webURL("lms", b.port); got != "http://lms:9000/jsonrpc.js" {
+	if got := webAddr("lms", b.port); got != "lms:9000" {
 		t.Error(got)
 	}
 	b.setPort(map[string]any{"web_port": 9002.0})
-	if got := webURL(host("lms:3483"), b.port); got != "http://lms:9002/jsonrpc.js" {
+	if got := webAddr(host("lms:3483"), b.port); got != "lms:9002" {
 		t.Error(got)
 	}
 	b.setPort(map[string]any{}) // the field emptied again
@@ -291,20 +341,23 @@ func TestWebPort(t *testing.T) {
 }
 
 func TestSwitchedOffTellsTheServerAndLeavesTheDevice(t *testing.T) {
+	var mu sync.Mutex
 	var sent []string
-	old := http.DefaultClient.Transport
-	defer func() { http.DefaultClient.Transport = old }()
-	http.DefaultClient.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		body, _ := io.ReadAll(r.Body)
-		sent = append(sent, string(body))
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	host, port := lyrion(t, 0, func(body string) string {
+		mu.Lock()
+		defer mu.Unlock()
+		sent = append(sent, body)
+		return `{}`
 	})
 	b, c := newTest()
+	b.server, b.port = host, port
 	b.settle = 20 * time.Millisecond
 	b.query = func() (int, bool, error) { return 80, false, nil }
 	b.fromServer(serverGain(80)) // still settling when it is switched off
 	b.switchOff()
 	time.Sleep(60 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
 	if len(sent) != 1 || !strings.Contains(sent[0], `["power",0]`) {
 		t.Errorf("the server was told %v", sent)
 	}

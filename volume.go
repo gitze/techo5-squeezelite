@@ -3,7 +3,7 @@
 package main
 
 import (
-	"bytes"
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,7 +12,6 @@ import (
 	"log"
 	"math"
 	"net"
-	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -97,12 +96,12 @@ func (b *bridge) setPort(values map[string]any) {
 	b.port = int(p)
 }
 
-// webURL is the server's JSON-RPC address.
-func webURL(server string, port int) string {
+// webAddr is the server's web address, host:port.
+func webAddr(server string, port int) string {
 	if port == 0 {
 		port = 9000
 	}
-	return "http://" + net.JoinHostPort(server, strconv.Itoa(port)) + "/jsonrpc.js"
+	return net.JoinHostPort(server, strconv.Itoa(port))
 }
 
 // deviceSteps is how many steps the device's volume has; volume.set rounds a percent down to one.
@@ -340,16 +339,93 @@ func (b *bridge) command(cmd ...any) {
 	body, _ := json.Marshal(map[string]any{"id": 1, "method": "slim.request", "params": []any{b.mac, cmd}})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, webURL(b.server, b.port), bytes.NewReader(body))
-	resp, err := http.DefaultClient.Do(req)
+	r, status, err := post(ctx, b.server, b.port, body)
 	if err != nil {
 		log.Print("server ", cmd[0], ": ", err)
 		return
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		log.Print("server ", cmd[0], ": ", resp.Status)
+	r.Close()
+	if status != 200 {
+		log.Print("server ", cmd[0], ": ", status)
 	}
+}
+
+// post is a plain HTTP/1.0 POST of a JSON body to the server's JSON-RPC (no net/http: it brings TLS, 3 MB).
+// The caller closes the body.
+func post(ctx context.Context, server string, port int, body []byte) (io.ReadCloser, int, error) {
+	addr := webAddr(server, port)
+	c, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, 0, err
+	}
+	if d, ok := ctx.Deadline(); ok {
+		c.SetDeadline(d)
+	}
+	fmt.Fprintf(c, "POST /jsonrpc.js HTTP/1.0\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n", addr, len(body))
+	c.Write(body)
+	br := bufio.NewReader(c)
+	line, err := br.ReadString('\n') // "HTTP/1.1 200 OK"
+	f := strings.Fields(line)
+	if err != nil || len(f) < 2 {
+		c.Close()
+		return nil, 0, errors.New("bad answer")
+	}
+	status, _ := strconv.Atoi(f[1])
+	var rd io.Reader = br
+	for { // headers
+		h, err := br.ReadString('\n')
+		if err != nil {
+			c.Close()
+			return nil, 0, err
+		}
+		if h == "\r\n" || h == "\n" {
+			break
+		}
+		if k, v, _ := strings.Cut(h, ":"); strings.EqualFold(k, "Transfer-Encoding") && strings.Contains(strings.ToLower(v), "chunked") {
+			rd = &chunked{br: br}
+		}
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{rd, c}, status, nil
+}
+
+// chunked decodes a chunked body (extensions and trailers are ignored: the reader stops at the last chunk).
+type chunked struct {
+	br   *bufio.Reader
+	left int
+	done bool
+}
+
+func (c *chunked) Read(p []byte) (int, error) {
+	if c.done {
+		return 0, io.EOF
+	}
+	if c.left == 0 {
+		line, err := c.br.ReadString('\n')
+		if err != nil {
+			return 0, err
+		}
+		size, _, _ := strings.Cut(strings.TrimSpace(line), ";")
+		n, err := strconv.ParseUint(size, 16, 31)
+		if err != nil {
+			return 0, err
+		}
+		if n == 0 {
+			c.done = true
+			return 0, io.EOF
+		}
+		c.left = int(n)
+	}
+	if len(p) > c.left {
+		p = p[:c.left]
+	}
+	n, err := c.br.Read(p)
+	if c.left -= n; c.left == 0 && err == nil {
+		_, err = c.br.Discard(2) // CRLF after the chunk
+	}
+	return n, err
 }
 
 // ask is the server's volume and mute for this player.
@@ -364,16 +440,15 @@ func (b *bridge) ask() (int, bool, error) {
 		body, _ := json.Marshal(map[string]any{"id": 1, "method": "slim.request", "params": []any{b.mac, cmd}})
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, webURL(server, port), bytes.NewReader(body))
-		resp, err := http.DefaultClient.Do(req)
+		resp, _, err := post(ctx, server, port, body)
 		if err != nil {
 			return 0, err
 		}
-		defer resp.Body.Close()
+		defer resp.Close()
 		var r struct {
 			Result map[string]any `json:"result"`
 		}
-		if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&r); err != nil {
+		if err := json.NewDecoder(io.LimitReader(resp, 4096)).Decode(&r); err != nil {
 			return 0, err
 		}
 		for _, v := range r.Result { // {"_volume": "40"}
