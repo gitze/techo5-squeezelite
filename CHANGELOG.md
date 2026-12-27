@@ -2,7 +2,20 @@
 
 Older versions: see the [releases](https://github.com/gitze/techo5-squeezelite/releases).
 
-## 0.6.2
+## 0.6.3
+
+The add-on is smaller: 3.6 MB less to download and store, and 7 MB less free space needed on the Echo Dot 5 (98 → 91 MB).
+Nothing changes in how it plays.
+
+### Changed
+
+- **Add-on program 7.27 → 3.93 MB.** It used Go's full HTTP client (with TLS) only to ask Lyrion for the volume. That is
+  now a small plain HTTP/1.0 client. Lyrion answers with Content-Length or chunked; both are tested.
+- **Player 1.37 → 1.14 MB.** Built for size (`-Os`) and without unused code.
+
+### Good to know
+
+- Not supported by the new client, as before in practice: HTTPS and redirects for the Lyrion web port, proxies.
 
 Playing in sync with other players is much steadier. In a sync group of four Echos at home, Lyrion made 19 corrections
 in 5 minutes with 0.6.1. With this version on three of them it made none in 20 minutes.
