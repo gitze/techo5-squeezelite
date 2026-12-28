@@ -3,7 +3,8 @@
 // Command techo5-squeezelite-addon is the squeezelite add-on's program: it takes the server and the
 // player's name from the add-on's settings on the setup page and runs squeezelite with them, again when
 // they are saved. The server's volume and mute go to the device (volume.set) and the device's (its
-// buttons) back to the server; see volume.go.
+// buttons) back to the server; see volume.go. What the server plays is the device's now playing, and its
+// transport buttons are the server's; see nowplaying.go.
 //
 // squeezelite is an extra file of the add-on, which the device keeps unexecutable (0644), so it is run
 // from memory.
@@ -148,7 +149,20 @@ func main() {
 	gains := make(chan uint32, 8)
 	b := newBridge(c, mac)
 	b.setPort(values)
+	np := newNowPlaying(b, c.Welcome().Device.Width > 0)
+	np.set = func(n addonapi.NowPlaying) error {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		return c.SetNowPlaying(ctx, n)
+	}
+	np.reply = func(call uint64, ok bool) error {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		return c.ReplyTransport(ctx, call, ok)
+	}
+	go np.run(context.Background())
 	for {
+		np.reset() // the track is the last squeezelite's
 		line := args(values, *server, *name, mac)
 		var cmd *exec.Cmd
 		var exited chan error // stays nil, and silent, while the player is switched off
@@ -222,6 +236,15 @@ func main() {
 					if err := e.Decode(&st); err == nil {
 						b.fromDevice(st)
 					}
+					continue
+				}
+				if e.Event == addonapi.EventTransport {
+					var t addonapi.TransportEvent
+					if err := e.Decode(&t); err != nil {
+						log.Print("transport: ", err)
+						continue
+					}
+					np.press(t)
 					continue
 				}
 				if e.Event == "audio.state" {

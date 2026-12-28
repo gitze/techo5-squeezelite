@@ -2,6 +2,23 @@
 
 Older versions: see the [releases](https://github.com/gitze/techo5-squeezelite/releases).
 
+## 0.7.0
+
+The Echo shows what Lyrion plays, and its play, pause, stop, next and previous buttons control Lyrion.
+
+### Added
+
+- **Now playing:** title, artist, album, cover (on Echos with a screen) and progress on the screen, and in Home
+  Assistant's now playing sensors.
+- **Buttons:** play, pause, stop, next and previous, from the screen, the Echo's buttons, voice or Home Assistant.
+
+### Good to know
+
+- Needs TECHO5 Dot `v1.0.115`, Show `v1.6.88` or Spot `v1.4.88`, or newer.
+- One new right, `nowplaying`.
+- The add-on also connects to the server's CLI port (9090).
+- The nightly update of the Echo waits while a title shows as playing.
+
 ## 0.6.3
 
 The add-on is smaller: 3.6 MB less to download and store. On the Echo Dot 5 the install needs about 7 MB less free space (98 → 91 MB) once the catalog lists the new size.

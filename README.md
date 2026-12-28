@@ -7,6 +7,9 @@ Turns an Echo running [TECHO5](https://github.com/HuskerMinion/techo5) into a pl
 
 - **Plays your Lyrion music** on the Echo: your library, radio and whatever else your server plays.
 - **Plays in sync** with your other Lyrion players.
+- **Shows what plays.** Title, artist, album, cover and progress on the Echo's screen (Show and Spot), and in Home
+  Assistant's now playing sensors.
+- **Play, pause, stop, next and previous** on the screen, with the Echo's buttons, by voice or in Home Assistant control Lyrion.
 - **One volume.** Change it in Lyrion, with the Echo's buttons, by voice or in Home Assistant: it is the same volume
   everywhere.
 - **Voice keeps working.** The wake word is heard during music, and the music gets quieter while the Echo answers.
@@ -15,8 +18,8 @@ Turns an Echo running [TECHO5](https://github.com/HuskerMinion/techo5) into a pl
 
 ## What you need
 
-- An Echo with TECHO5: a Dot build **1.0.107** (`dot-v1.0.107`), a Show build **1.6.80** or a Spot build
-  **1.4.80**, or newer. Tried on Echo Dot 2, Echo 2, Echo Dot 5 and Echo Show 5 (2nd gen); not tried on Echo Dot 3,
+- An Echo with TECHO5: a Dot build **1.0.115** (`dot-v1.0.115`), a Show build **1.6.88** or a Spot build
+  **1.4.88**, or newer. Tried on Echo Dot 2, Echo 2, Echo Dot 5 and Echo Show 5 (2nd gen); not tried on Echo Dot 3,
   Echo Input, Echo Show 8, Skylight, ThinkSmart View or Echo Spot.
 - A [Lyrion Music Server](https://lyrion.org) on your network, with no password set.
 
@@ -84,6 +87,9 @@ A server or name entered in Home Assistant wins. Empty it there, and the setup p
 - **Lyrion is not paused** while the Echo needs the speaker for something else, such as a call or other music. What would have
   played meanwhile is skipped ([issue #1](https://github.com/gitze/techo5-squeezelite/issues/1)). With TECHO5's "Music during a
   turn" set to Pause, this goes for voice answers and alarms too.
+- **The nightly update waits** while a title shows as playing. An Echo that plays radio around the clock is not updated
+  until it stops.
+- **Radio** shows no progress bar, and next and previous do nothing there (nor with a playlist of one title).
 - **Quiet hours:** with a night volume set on the Echo, Lyrion cannot raise it above that. Not tried on a device.
 
 ## If something does not work
@@ -106,15 +112,17 @@ downloads no code. A firewall between the Echo and the server must allow:
 | From → to | Port | For |
 |---|---|---|
 | Echo → server | TCP 3483 | control |
-| Echo → server | TCP 9000, or your web port | music, volume and mute |
+| Echo → server | TCP 9000, or your web port | music, volume and mute, what plays, the cover, the buttons |
+| Echo → server | TCP 9090, or the server's CLI port | hearing that something changed (now playing) |
 | Echo → network | UDP 3483 (broadcast) | finding the server, only with no server entered |
 | server → Echo | UDP 3484 | the server's answer to that; the add-on has TECHO5 open this port |
 
 ## What it may do on the Echo
 
-- It does not run as root, and does not use the microphones or the screen.
-- It asks for five rights: `settings`, `entities` (the fields in Home Assistant), `audio.play` (play music), `volume.set` and
-  `device.state` (read the volume and mute).
+- It does not run as root, does not use the microphones and draws nothing on the screen itself.
+- It asks for six rights: `settings`, `entities` (the fields in Home Assistant), `audio.play` (play music), `volume.set`,
+  `device.state` (read the volume and mute) and `nowplaying` (say what plays, and get the play, pause, stop, next and
+  previous buttons).
 - It stores only what you enter in Home Assistant and the switch's position, under 1 KB. TECHO5 saves the rest.
 
 ## For developers
@@ -122,7 +130,8 @@ downloads no code. A firewall between the Echo and the server must allow:
 ```
 Lyrion Music Server ──slimproto, TCP 3483──> squeezelite ──audio.sock──> TECHO5 ──> speaker
         │            <─audio stream, 9000──      │
-        └──── volume and mute, JSON-RPC 9000 ──> add-on ──volume.set / device.state── TECHO5
+        ├──── volume and mute, JSON-RPC 9000 ──> add-on ──volume.set / device.state── TECHO5
+        └──── title, cover, buttons; CLI 9090 ─> add-on ──nowplaying.set / transport── TECHO5
 ```
 
 ```sh

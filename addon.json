@@ -1,13 +1,13 @@
 {
   "id": "techo5-squeezelite",
-  "version": "0.6.3",
+  "version": "0.7.0",
   "command": ["techo5-squeezelite"],
   "files": ["player"],
   "ports": [{"proto": "udp", "port": 3484, "why": "The Lyrion server's answer when the player looks for it (no server address set)."}],
   "root": false,
   "memory_mb": 30,
   "api": 1,
-  "capabilities": ["settings", "entities", "audio.play", "volume.set", "device.state"],
+  "capabilities": ["settings", "entities", "audio.play", "volume.set", "device.state", "nowplaying"],
   "settings": {"fields": [
     {"key": "server", "label": "Lyrion server (address)", "type": "string", "max": 100},
     {"key": "name", "label": "Player name", "type": "string", "max": 60},

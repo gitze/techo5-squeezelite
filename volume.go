@@ -350,9 +350,14 @@ func (b *bridge) command(cmd ...any) {
 	}
 }
 
-// post is a plain HTTP/1.0 POST of a JSON body to the server's JSON-RPC (no net/http: it brings TLS, 3 MB).
-// The caller closes the body.
+// post sends a JSON body to the server's JSON-RPC.
 func post(ctx context.Context, server string, port int, body []byte) (io.ReadCloser, int, error) {
+	return request(ctx, server, port, "POST", "/jsonrpc.js", body)
+}
+
+// request is a plain HTTP/1.0 request to the server's web port (no net/http: it brings TLS, 3 MB).
+// The caller closes the body.
+func request(ctx context.Context, server string, port int, method, path string, body []byte) (io.ReadCloser, int, error) {
 	addr := webAddr(server, port)
 	c, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -361,7 +366,7 @@ func post(ctx context.Context, server string, port int, body []byte) (io.ReadClo
 	if d, ok := ctx.Deadline(); ok {
 		c.SetDeadline(d)
 	}
-	fmt.Fprintf(c, "POST /jsonrpc.js HTTP/1.0\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n", addr, len(body))
+	fmt.Fprintf(c, "%s %s HTTP/1.0\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n", method, path, addr, len(body))
 	c.Write(body)
 	br := bufio.NewReader(c)
 	line, err := br.ReadString('\n') // "HTTP/1.1 200 OK"
