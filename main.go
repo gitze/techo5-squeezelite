@@ -149,8 +149,8 @@ func main() {
 	gains := make(chan uint32, 8)
 	b := newBridge(c, mac)
 	b.setPort(values)
-	// The bridge holds its lock while it talks to the server, so it has its own goroutine: the main loop
-	// must hand a transport button on at once.
+	// The bridge holds its lock while it talks to the device (volume.set), so it has its own goroutine: the
+	// main loop must hand a transport button on at once.
 	states := make(chan addonapi.DeviceState, 32)
 	go func() {
 		for {

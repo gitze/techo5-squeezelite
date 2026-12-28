@@ -28,10 +28,11 @@ type fake struct {
 	status   map[string]any
 	commands []string
 	cover    []byte
-	covers   int           // cover requests
-	noCover  int           // cover requests to fail
-	onCover  func()        // runs, once, before a cover request is answered
-	hang     chan struct{} // when set, commands and covers wait for it
+	covers   int               // cover requests
+	noCover  int               // cover requests to fail
+	byPath   map[string]string // covers that have their own address; the rest is the current one
+	onCover  func()            // runs, once, before a cover request is answered
+	hang     chan struct{}     // when set, commands and covers wait for it
 	cli      []net.Conn
 	accepted int
 	cliPort  int
@@ -80,6 +81,9 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.covers++
 		b := f.cover // what was current when it was asked
+		if own, ok := f.byPath[r.URL.Path]; ok {
+			b = []byte(own)
+		}
 		fail := f.noCover > 0
 		f.noCover--
 		f.mu.Unlock()
@@ -425,6 +429,51 @@ func TestACoverOfAnotherTrackIsNotKept(t *testing.T) {
 	f.mu.Unlock()
 	f.song("A")
 	eventually(t, "A's own cover", func() bool { return string(d.last().ArtData) == "of A" })
+}
+
+// What names the track's own picture is asked, so a skip there and back cannot leave another's.
+func TestTheTracksOwnCoverIsAsked(t *testing.T) {
+	for name, song := range map[string]map[string]any{
+		"proxied":    {"id": "-1", "coverid": "-1", "artwork_url": "/imageproxy/https%3A%2F%2Fx%2Fa.jpg/image.jpg"},
+		"local file": {"id": 7, "coverid": "ab12"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, d, _ := start(t, true)
+			f.cover = []byte("of B") // "current" has moved on
+			f.byPath = map[string]string{
+				"/imageproxy/https://x/a.jpg/image_300x300_o.jpg": "of A",
+				"/music/ab12/cover_300x300_o.jpg":                 "of A",
+			}
+			song["title"] = "A"
+			f.set(map[string]any{"mode": "play", "playlist_loop": []any{song}})
+			eventually(t, "a cover", func() bool { return d.last().ArtData != nil })
+			if got := string(d.last().ArtData); got != "of A" {
+				t.Error("cover ", got)
+			}
+		})
+	}
+}
+
+// The bridge holds its lock while it talks to the server no more: a restart and the switch do not wait.
+func TestRestartAndSwitchDoNotWaitForAHangingServer(t *testing.T) {
+	f, _, p := start(t, false)
+	f.mu.Lock()
+	f.hang = make(chan struct{})
+	f.mu.Unlock()
+	b := p.b
+	b.seen, b.lastVol, b.pushedVol = true, 0.2, -1
+	b.push = queued(b.rpc)
+	t0 := time.Now()
+	b.fromDevice(addonapi.DeviceState{Volume: 0.5, SpeakerMuted: true})
+	b.player(nil)
+	if d := time.Since(t0); d > time.Second {
+		t.Error("restart waited ", d)
+	}
+	t0 = time.Now()
+	b.switchOff() // tells the server itself, for at most 3 s
+	if d := time.Since(t0); d > 3500*time.Millisecond {
+		t.Error("switch off waited ", d)
+	}
 }
 
 func TestAPressDoesNotWaitForTheVolumeBridge(t *testing.T) {

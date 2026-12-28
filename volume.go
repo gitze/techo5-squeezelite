@@ -152,12 +152,19 @@ type bridge struct {
 // and leaves the device's volume alone from here on.
 func (b *bridge) switchOff() {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.off = true
-	if b.address().server != "" {
-		b.command("power", 0)
-	}
+	a := b.address()
 	b.setServer("")
+	b.mu.Unlock()
+	if a.server == "" {
+		return
+	}
+	// Here and not queued: the server has to hear it before the player is gone.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, err := lyrionCall(ctx, a, b.mac, "power", 0); err != nil {
+		log.Print("server power: ", err)
+	}
 }
 
 // switchOn keeps the volume the device has now: the server gets it, not the other way round.
@@ -180,7 +187,7 @@ func newBridge(c *addonapi.Client, mac string) *bridge {
 		defer cancel()
 		return c.DeviceStatus(ctx)
 	}
-	b.push = b.rpc
+	b.push = queued(b.rpc)
 	b.query = b.ask
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -481,4 +488,22 @@ func (b *bridge) ask() (int, bool, error) {
 	}
 	m, err := get("mixer", "muting", "?")
 	return min(max(abs(v), 0), 100), m == 1, err // a muted player has its volume negative on some servers
+}
+
+// queued runs send one after the other on its own goroutine: the caller holds mu, and a server that hangs
+// must not keep it.
+func queued(send func(*int, *bool)) func(*int, *bool) {
+	q := make(chan func(), 32)
+	go func() {
+		for f := range q {
+			f()
+		}
+	}()
+	return func(volume *int, muting *bool) {
+		select {
+		case q <- func() { send(volume, muting) }:
+		default:
+			log.Print("server: not answering, a volume change dropped")
+		}
+	}
 }

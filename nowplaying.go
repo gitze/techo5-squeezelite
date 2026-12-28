@@ -400,12 +400,35 @@ func same(was, now addonapi.NowPlaying, since time.Duration) bool {
 		(now.Duration == 0 || math.Abs(now.Position-at) <= 2)
 }
 
-// loadCover gets the player's current cover, scaled by the server; none if it is too large.
+// coverPath is where the server has the cover of the track that key names, scaled. An address of the
+// track's own cannot give another's picture; where there is none (a station's icon), it is the player's
+// current cover. /music/<coverid>/ is only a placeholder for streams (Lyrion 9.1.1).
+func coverPath(key, mac string) string {
+	f := strings.SplitN(key, "\n", 3) // id, coverid, artwork_url
+	coverid, art := f[1], f[2]
+	plain := func(s string) bool { return !strings.ContainsFunc(s, func(r rune) bool { return r <= ' ' }) } // goes into the request line
+	if dir, file, ok := cutLast(art, "/"); ok && strings.HasPrefix(art, "/imageproxy/") && strings.HasPrefix(file, "image") && plain(dir) {
+		return dir + "/image_300x300_o.jpg"
+	}
+	if art == "" && coverid != "" && !strings.HasPrefix(coverid, "-") && plain(coverid) && !strings.Contains(coverid, "/") {
+		return "/music/" + coverid + "/cover_300x300_o.jpg"
+	}
+	return "/music/current/cover_300x300_o.jpg?player=" + strings.ReplaceAll(mac, ":", "%3A")
+}
+
+func cutLast(s, sep string) (string, string, bool) {
+	if i := strings.LastIndex(s, sep); i >= 0 {
+		return s[:i], s[i+len(sep):], true
+	}
+	return s, "", false
+}
+
+// loadCover gets the track's cover; none if it is too large.
 func loadCover(ctx context.Context, a address, mac, key string, done chan<- cover) {
 	c := cover{key: key}
 	ctx2, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	resp, status, err := request(ctx2, a.server, a.port, "GET", "/music/current/cover_300x300_o.jpg?player="+strings.ReplaceAll(mac, ":", "%3A"), nil)
+	resp, status, err := request(ctx2, a.server, a.port, "GET", coverPath(key, mac), nil)
 	if err == nil {
 		defer resp.Close()
 		var b []byte
