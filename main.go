@@ -185,7 +185,7 @@ func main() {
 		}
 		off := texts["player"] == "off"
 		if off {
-			b.soft, b.mute = false, nil
+			b.player(nil)
 			go say(c, "reached", "")
 		} else {
 			// The descriptor is the child's 3, and stays open only as long as the exec needs it.
@@ -222,14 +222,13 @@ func main() {
 				}
 				exited <- cmd.Wait()
 			}()
-			b.soft = false
-			b.mute = func(on bool) { // squeezelite's SIGUSR1 mutes its music, SIGUSR2 plays again
+			b.player(func(on bool) { // squeezelite's SIGUSR1 mutes its music, SIGUSR2 plays again
 				sig := syscall.SIGUSR2
 				if on {
 					sig = syscall.SIGUSR1
 				}
 				_ = cmd.Process.Signal(sig)
-			}
+			})
 
 		}
 	running:
@@ -299,8 +298,12 @@ func main() {
 						}
 						b.switchOff()
 						kill()
-						for len(gains) > 0 { // what the server said while it switched the player off
-							<-gains
+						for drained := false; !drained; { // what the server said while it switched the player off
+							select {
+							case <-gains: // the bridge's goroutine reads them too
+							default:
+								drained = true
+							}
 						}
 						break running
 					}

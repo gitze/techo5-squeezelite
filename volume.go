@@ -82,9 +82,9 @@ func host(server string) string {
 // the one it found by itself where none is set.
 func serverLine(line string) (string, bool) { return strings.CutPrefix(line, "techo5-server ") }
 
+// setServer and setPort do not wait for mu, which is held while the server is talked to: the main loop
+// calls them.
 func (b *bridge) setServer(server string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.addrMu.Lock()
 	defer b.addrMu.Unlock()
 	b.server = server
@@ -93,8 +93,6 @@ func (b *bridge) setServer(server string) {
 // setPort takes the web port from the add-on's settings; left out it is Lyrion's 9000.
 func (b *bridge) setPort(values map[string]any) {
 	p, _ := values["web_port"].(float64)
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.addrMu.Lock()
 	defer b.addrMu.Unlock()
 	b.port = int(p)
@@ -126,7 +124,7 @@ type bridge struct {
 	mac    string
 	server string     // the server's host; empty until squeezelite has found one, and the device's changes stay here
 	port   int        // the server's web port; 0 is 9000
-	addrMu sync.Mutex // server and port are written under mu and this; address() takes only this
+	addrMu sync.Mutex // guards server and port
 
 	set    func(addonapi.VolumeSet) error
 	status func() (addonapi.DeviceState, error) // the device as it is now
@@ -156,12 +154,10 @@ func (b *bridge) switchOff() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.off = true
-	if b.server != "" {
+	if b.address().server != "" {
 		b.command("power", 0)
 	}
-	b.addrMu.Lock()
-	defer b.addrMu.Unlock()
-	b.server = ""
+	b.setServer("")
 }
 
 // switchOn keeps the volume the device has now: the server gets it, not the other way round.
@@ -229,6 +225,13 @@ func (b *bridge) fromServer(gain uint32) {
 		}
 		b.applyServer(percent, muted)
 	})
+}
+
+// player takes over how to mute a new squeezelite (nil: none runs), which is not muted yet.
+func (b *bridge) player(mute func(bool)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.soft, b.mute = false, mute
 }
 
 // softMute has squeezelite play silence (or play again); it is the music that is muted, and the device's
@@ -308,7 +311,7 @@ func (b *bridge) fromDevice(st addonapi.DeviceState) {
 		return // what volume.set did
 	}
 	b.expVol, b.expMuted = nil, nil
-	if b.server == "" {
+	if b.address().server == "" {
 		return
 	}
 	b.softMute(false) // a button or the volume at the device is a wish to hear it
@@ -346,7 +349,8 @@ func (b *bridge) command(cmd ...any) {
 	body, _ := json.Marshal(map[string]any{"id": 1, "method": "slim.request", "params": []any{b.mac, cmd}})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	r, status, err := post(ctx, b.server, b.port, body)
+	a := b.address()
+	r, status, err := post(ctx, a.server, a.port, body)
 	if err != nil {
 		log.Print("server ", cmd[0], ": ", err)
 		return
@@ -442,9 +446,8 @@ func (c *chunked) Read(p []byte) (int, error) {
 
 // ask is the server's volume and mute for this player.
 func (b *bridge) ask() (int, bool, error) {
-	b.mu.Lock()
-	server, port := b.server, b.port // squeezelite may report another one meanwhile
-	b.mu.Unlock()
+	a := b.address()
+	server, port := a.server, a.port // squeezelite may report another one meanwhile
 	if server == "" {
 		return 0, false, errors.New("no server")
 	}
