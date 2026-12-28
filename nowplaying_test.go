@@ -462,7 +462,7 @@ func TestRestartAndSwitchDoNotWaitForAHangingServer(t *testing.T) {
 	f.mu.Unlock()
 	b := p.b
 	b.seen, b.lastVol, b.pushedVol = true, 0.2, -1
-	b.push, b.busy = queued(b.rpc)
+	b.push, b.sent = queued(b.rpc)
 	t0 := time.Now()
 	b.fromDevice(addonapi.DeviceState{Volume: 0.5, SpeakerMuted: true})
 	b.player(nil)
@@ -483,14 +483,16 @@ func TestASlowServerDoesNotPullTheVolumeBack(t *testing.T) {
 	var mu sync.Mutex
 	var sent []int
 	release := make(chan struct{})
-	b.push, b.busy = queued(func(v *int, _ *bool) {
+	b.push, b.sent = queued(func(v *int, _ *bool) {
 		mu.Lock()
 		sent = append(sent, *v)
 		mu.Unlock()
 		<-release
 	})
 	b.settle = 10 * time.Millisecond
-	b.query = func() (int, bool, error) { return 40, false, nil } // the first step's echo
+	var server atomic.Int64
+	server.Store(40) // the first step's echo
+	b.query = func() (int, bool, error) { return int(server.Load()), false, nil }
 	b.seen, b.lastVol, b.pushedVol, b.server = true, 0.3, -1, "x"
 	for _, v := range []float64{0.4, 0.47, 0.53, 0.6} {
 		b.fromDevice(addonapi.DeviceState{Volume: v})
@@ -502,8 +504,10 @@ func TestASlowServerDoesNotPullTheVolumeBack(t *testing.T) {
 	b.mu.Lock()
 	moved := len(c.set) - n
 	b.mu.Unlock()
+	server.Store(70) // and then an app sets it, whether or not the Echo's step arrived
 	close(release)
 	eventually(t, "the last", func() bool { mu.Lock(); defer mu.Unlock(); return len(sent) == 2 })
+	eventually(t, "the app's volume at the Echo", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return len(c.set) == n+1 })
 	if moved != 0 || !slices.Equal(sent, []int{40, 60}) {
 		t.Error("device set ", moved, " times, sent ", sent)
 	}

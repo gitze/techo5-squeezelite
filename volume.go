@@ -129,7 +129,7 @@ type bridge struct {
 	set    func(addonapi.VolumeSet) error
 	status func() (addonapi.DeviceState, error) // the device as it is now
 	push   func(volume *int, muting *bool)      // sets the server's volume and/or mute
-	busy   func() bool                          // a push has not reached the server yet; nil: none ever
+	sent   func() (pushes int, pending bool)    // of the pushes to the server; nil: none ever
 
 	seen      bool    // lastVol and lastMuted are the device's
 	lastVol   float64 // the device's volume, 0 to 1, in the last device.state
@@ -188,7 +188,7 @@ func newBridge(c *addonapi.Client, mac string) *bridge {
 		defer cancel()
 		return c.DeviceStatus(ctx)
 	}
-	b.push, b.busy = queued(b.rpc)
+	b.push, b.sent = queued(b.rpc)
 	b.query = b.ask
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -212,12 +212,34 @@ func (b *bridge) fromServer(gain uint32) {
 		b.applyServer(percent, muted)
 		return
 	}
+	b.settleLater(gain, false)
+}
+
+// pushed is the state of the pushes, with none where nothing pushes.
+func (b *bridge) pushed() (int, bool) {
+	if b.sent == nil {
+		return 0, false
+	}
+	return b.sent()
+}
+
+// settleLater asks the server for its volume once the gain has stayed; again is a second try, because what the
+// server said may have been older than a push. mu is held.
+func (b *bridge) settleLater(gain uint32, again bool) {
 	b.settling = time.AfterFunc(b.settle, func() {
+		before, _ := b.pushed()
 		percent, muted, err := b.query()
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		if b.off || b.busy != nil && b.busy() {
-			return // or what the server says is older than what it is about to hear
+		if b.off {
+			return
+		}
+		if now, pending := b.pushed(); pending || now != before {
+			b.settleLater(gain, true) // the server has not heard the newest yet
+			return
+		}
+		if err != nil && again {
+			return // the gain is as old as the push that did not arrive
 		}
 		if err != nil { // the server's web port does not answer: the gain's own volume
 			log.Print("server query: ", err)
@@ -492,12 +514,13 @@ func (b *bridge) ask() (int, bool, error) {
 }
 
 // queued sends on its own goroutine, so that a server that hangs does not keep mu, which the caller holds.
-// What has not gone yet is replaced by what is newer; busy is whether anything is still on its way.
-func queued(send func(*int, *bool)) (push func(*int, *bool), busy func() bool) {
+// What has not gone yet is replaced by what is newer; state counts the pushes and says whether anything is still
+// on its way.
+func queued(send func(*int, *bool)) (push func(*int, *bool), state func() (pushes int, pending bool)) {
 	var mu sync.Mutex
 	var vol *int
 	var mut *bool
-	sending := false
+	sending, pushes := false, 0
 	wake := make(chan struct{}, 1)
 	go func() {
 		for range wake {
@@ -513,6 +536,7 @@ func queued(send func(*int, *bool)) (push func(*int, *bool), busy func() bool) {
 	}()
 	push = func(volume *int, muting *bool) {
 		mu.Lock()
+		pushes++
 		if volume != nil {
 			v := *volume
 			vol = &v
@@ -524,10 +548,10 @@ func queued(send func(*int, *bool)) (push func(*int, *bool), busy func() bool) {
 		mu.Unlock()
 		signal(wake)
 	}
-	busy = func() bool {
+	state = func() (int, bool) {
 		mu.Lock()
 		defer mu.Unlock()
-		return sending || vol != nil || mut != nil
+		return pushes, sending || vol != nil || mut != nil
 	}
-	return push, busy
+	return push, state
 }
