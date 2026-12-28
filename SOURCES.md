@@ -32,6 +32,6 @@ dynamic dependencies.
 | Component | Version | License | Source |
 |---|---|---|---|
 | the add-on | this repository | MIT | this repository |
-| TECHO5 echod (add-on API) | vendored in `third_party/echod` | MIT | https://github.com/HuskerMinion/techo5 |
+| TECHO5 echod (add-on API) | vendored in `third_party/echod` (release `v1.6.90`) | MIT | https://github.com/HuskerMinion/techo5 |
 | golang.org/x/sys | v0.51.0 | BSD-3-Clause | https://go.googlesource.com/sys |
 | Go standard library | Go 1.27 | BSD-3-Clause | https://go.dev/dl/ |
