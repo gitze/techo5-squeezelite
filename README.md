@@ -10,6 +10,8 @@ Turns an Echo running [TECHO5](https://github.com/HuskerMinion/techo5) into a pl
 - **Shows what plays.** Title, artist, album, cover and progress on the Echo's screen (Show and Spot), and in Home
   Assistant's now playing sensors.
 - **Play, pause, stop, next and previous** on the screen, with the Echo's buttons, by voice or in Home Assistant control Lyrion.
+- **The star on the Echo's screen does not work for Lyrion's music.** TECHO5 shows it for every track and offers no way
+  for an add-on to handle it; it answers with a message about a Home Assistant script.
 - **One volume.** Change it in Lyrion, with the Echo's buttons, by voice or in Home Assistant: it is the same volume
   everywhere.
 - **Voice keeps working.** The wake word is heard during music, and the music gets quieter while the Echo answers.
