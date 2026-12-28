@@ -15,8 +15,9 @@ Turns an Echo running [TECHO5](https://github.com/HuskerMinion/techo5) into a pl
 
 ## What you need
 
-- An Echo with a TECHO5 **Dot** build, **1.0.107** (`dot-v1.0.107`) or newer. Tried on Echo Dot 2, Echo 2 and
-  Echo Dot 5; not tried on Echo Dot 3 or Echo Input. Not for the Echo Show and Spot.
+- An Echo with TECHO5: a Dot build **1.0.107** (`dot-v1.0.107`), a Show build **1.6.80** or a Spot build
+  **1.4.80**, or newer. Tried on Echo Dot 2, Echo 2, Echo Dot 5 and Echo Show 5 (2nd gen); not tried on Echo Dot 3,
+  Echo Input, Echo Show 8, Skylight, ThinkSmart View or Echo Spot.
 - A [Lyrion Music Server](https://lyrion.org) on your network, with no password set.
 
 ## Install
