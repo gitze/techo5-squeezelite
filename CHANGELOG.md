@@ -18,6 +18,7 @@ The Echo shows what Lyrion plays, and its play, pause, stop, next and previous b
 - One new right, `nowplaying`.
 - The add-on also connects to the server's CLI port (9090).
 - The nightly update of the Echo waits while a title shows as playing.
+- The star on the screen does not work for Lyrion's music: TECHO5 shows it for every track.
 
 ## 0.6.3
 
