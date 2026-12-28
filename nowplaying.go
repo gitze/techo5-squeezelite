@@ -34,8 +34,9 @@ type transportKey struct {
 }
 
 type cover struct {
-	key  string
-	data []byte
+	key    string
+	data   []byte
+	failed bool // not loaded, or the track changed meanwhile: asked again at a later status
 }
 
 type address struct {
@@ -68,6 +69,7 @@ type nowPlaying struct {
 	tracks int // of the playlist, at the last status
 	art    cover
 	wanted string // the cover being loaded
+	missed bool   // the last status read failed
 }
 
 func newNowPlaying(b *bridge, screen bool) *nowPlaying {
@@ -105,8 +107,8 @@ func signal(c chan struct{}) {
 }
 
 func (b *bridge) address() address {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.addrMu.Lock()
+	defer b.addrMu.Unlock()
 	return address{b.server, b.port}
 }
 
@@ -139,10 +141,13 @@ func (p *nowPlaying) run(ctx context.Context) {
 		case <-p.again.C:
 			p.refresh(ctx)
 		case c := <-p.covers:
-			p.art = c
 			if p.wanted == c.key {
 				p.wanted = ""
 			}
+			if c.failed {
+				continue // not at once: the next status, at the latest in 30 s
+			}
+			p.art = c
 			p.refresh(ctx) // reads the status again: the track may have changed while it loaded
 		}
 	}
@@ -317,22 +322,38 @@ func track(st map[string]any) (addonapi.NowPlaying, string) {
 	return n, key
 }
 
+// redo is how long after a failed status read or set it is tried again.
+const redo = 2 * time.Second
+
+func readStatus(ctx context.Context, a address, mac string) (map[string]any, error) {
+	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	return lyrionCall(ctx, a, mac, "status", "-", 1, "tags:aAlcdJKxuNo")
+}
+
 // refresh reads the status and sends what is new.
 func (p *nowPlaying) refresh(ctx context.Context) {
-	if len(p.keys) > 0 || p.addr.server == "" {
+	if len(p.keys) > 0 {
 		return // the button reads again
+	}
+	if p.addr.server == "" {
+		p.send(addonapi.NowPlaying{}) // again, if the set that took the track off failed
+		return
 	}
 	if wait := p.gap - time.Since(p.sentAt); wait > 0 {
 		p.again.Reset(wait)
 		return
 	}
-	cctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-	st, err := lyrionCall(cctx, p.addr, p.b.mac, "status", "-", 1, "tags:aAlcdJKxuNo")
-	cancel()
+	st, err := readStatus(ctx, p.addr, p.b.mac)
 	if err != nil {
 		log.Print("server status: ", err)
+		if !p.missed { // once: a server that is gone says nothing until the CLI connection is back
+			p.missed = true
+			p.again.Reset(redo)
+		}
 		return
 	}
+	p.missed = false
 	if len(p.keys) > 0 {
 		return
 	}
@@ -361,7 +382,8 @@ func (p *nowPlaying) send(n addonapi.NowPlaying) {
 	p.sentAt = time.Now()
 	if err := p.set(n); err != nil {
 		log.Print("nowplaying.set: ", err)
-		p.known = false // said again at the next change
+		p.known = false
+		p.again.Reset(redo)
 		return
 	}
 	p.sent, p.known = n, true
@@ -393,13 +415,22 @@ func loadCover(ctx context.Context, a address, mac, key string, done chan<- cove
 		case status != 200:
 			err = fmt.Errorf("status %d", status)
 		case len(b) > addonapi.MaxImage:
-			err = errors.New("too large")
+			log.Print("cover: too large")
 		default:
 			c.data = b
 		}
 	}
+	if err == nil { // "current" is whatever played when it was asked
+		var st map[string]any
+		if st, err = readStatus(ctx, a, mac); err == nil {
+			if _, now := track(st); now != key {
+				err = errors.New("the track changed while it loaded")
+			}
+		}
+	}
 	if err != nil {
 		log.Print("cover: ", err)
+		c.data, c.failed = nil, true
 	}
 	select {
 	case done <- c:
@@ -438,7 +469,7 @@ func (p *nowPlaying) transport(ctx context.Context, k transportKey) {
 	switch {
 	case ok && (k.ev.Command == addonapi.TransportPause || k.ev.Command == addonapi.TransportStop):
 		p.held = time.Now().Add(p.hold)
-	case ok && k.ev.Command == addonapi.TransportPlay:
+	case ok: // play, next, previous: Lyrion plays on its own again
 		p.held = time.Time{}
 	}
 	p.known, p.sentAt = false, time.Time{} // the device has changed its track by itself

@@ -149,6 +149,19 @@ func main() {
 	gains := make(chan uint32, 8)
 	b := newBridge(c, mac)
 	b.setPort(values)
+	// The bridge holds its lock while it talks to the server, so it has its own goroutine: the main loop
+	// must hand a transport button on at once.
+	states := make(chan addonapi.DeviceState, 32)
+	go func() {
+		for {
+			select {
+			case g := <-gains:
+				b.fromServer(g)
+			case st := <-states:
+				b.fromDevice(st)
+			}
+		}
+	}()
 	np := newNowPlaying(b, c.Welcome().Device.Width > 0)
 	np.set = func(n addonapi.NowPlaying) error {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -228,13 +241,15 @@ func main() {
 				log.Fatal("the add-on API ended: ", c.Err())
 			case <-jack.C:
 				tellDelay()
-			case g := <-gains:
-				b.fromServer(g)
 			case e := <-c.Events():
 				if e.Event == addonapi.EventDeviceState {
 					var st addonapi.DeviceState
 					if err := e.Decode(&st); err == nil {
-						b.fromDevice(st)
+						select {
+						case states <- st:
+						default:
+							log.Print("device.state: the server is not answering, one dropped")
+						}
 					}
 					continue
 				}

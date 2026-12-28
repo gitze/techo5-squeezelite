@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +29,8 @@ type fake struct {
 	commands []string
 	cover    []byte
 	covers   int           // cover requests
+	noCover  int           // cover requests to fail
+	onCover  func()        // runs, once, before a cover request is answered
 	hang     chan struct{} // when set, commands and covers wait for it
 	cli      []net.Conn
 	accepted int
@@ -67,9 +71,21 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	if r.Method == "GET" {
 		f.mu.Lock()
+		on := f.onCover
+		f.onCover = nil
+		f.mu.Unlock()
+		if on != nil {
+			on()
+		}
+		f.mu.Lock()
 		f.covers++
 		b := f.cover // what was current when it was asked
+		fail := f.noCover > 0
+		f.noCover--
 		f.mu.Unlock()
+		if fail {
+			w.WriteHeader(500)
+		}
 		if hang != nil {
 			<-hang
 		}
@@ -356,6 +372,7 @@ func TestCover(t *testing.T) {
 	f.hang = nil
 	f.mu.Unlock()
 	close(hang) // the first cover arrives after the track changed, before the change was noticed
+	f.notify()
 	eventually(t, "the second cover", func() bool { return string(d.last().ArtData) == "second" })
 	d.mu.Lock()
 	for _, s := range d.sets {
@@ -373,6 +390,77 @@ func TestCover(t *testing.T) {
 	if d.last().Title != "huge" || d.last().ArtData != nil {
 		t.Error("cover too large: ", d.last().Title, len(d.last().ArtData))
 	}
+}
+
+func TestAFailedOrOvertakenCoverIsAskedAgain(t *testing.T) {
+	f, d, _ := start(t, true)
+	f.cover, f.noCover = []byte("art"), 1
+	f.song("one")
+	eventually(t, "asked", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.covers == 1 })
+	time.Sleep(200 * time.Millisecond) // not again by itself
+	f.mu.Lock()
+	n := f.covers
+	f.mu.Unlock()
+	if n != 1 || d.last().ArtData != nil {
+		t.Fatal("after a failure: ", n, string(d.last().ArtData))
+	}
+	f.notify()
+	eventually(t, "the cover", func() bool { return string(d.last().ArtData) == "art" })
+}
+
+// Skipped to the next title and back again, with only the first of the two noticed.
+func TestACoverOfAnotherTrackIsNotKept(t *testing.T) {
+	f, d, _ := start(t, true)
+	f.onCover = func() {
+		f.mu.Lock()
+		f.cover = []byte("of B")
+		f.status = map[string]any{"mode": "play", "playlist_loop": []any{map[string]any{"id": "B", "title": "B"}}}
+		f.mu.Unlock()
+	}
+	f.song("A")
+	eventually(t, "asked", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.covers == 1 })
+	time.Sleep(200 * time.Millisecond)
+	f.mu.Lock()
+	f.cover = []byte("of A")
+	f.mu.Unlock()
+	f.song("A")
+	eventually(t, "A's own cover", func() bool { return string(d.last().ArtData) == "of A" })
+}
+
+func TestAPressDoesNotWaitForTheVolumeBridge(t *testing.T) {
+	f, d, p := start(t, false)
+	f.song("So What")
+	eventually(t, "the track", func() bool { return d.last().Playing })
+	p.b.mu.Lock() // as while the bridge talks to a server that is slow
+	defer p.b.mu.Unlock()
+	press(p, "pause")
+	eventually(t, "the reply", func() bool { return len(d.answered()) == 1 })
+}
+
+func TestAFailedSetIsSentAgain(t *testing.T) {
+	var failed atomic.Bool
+	f, d, _ := start(t, false, func(p *nowPlaying) {
+		set := p.set
+		p.set = func(n addonapi.NowPlaying) error {
+			if n.Title != "" && failed.CompareAndSwap(false, true) {
+				return errors.New("busy")
+			}
+			return set(n)
+		}
+	})
+	f.song("So What")
+	eventually(t, "the track", func() bool { return d.last().Title == "So What" })
+}
+
+func TestNextAfterAPauseIsNotHeld(t *testing.T) {
+	f, d, p := start(t, false, func(p *nowPlaying) { p.hold = time.Minute })
+	f.song("So What")
+	eventually(t, "the track", func() bool { return d.last().Playing })
+	press(p, "pause")
+	eventually(t, "the reply", func() bool { return len(d.answered()) == 1 })
+	n := d.count()
+	press(p, "next")
+	eventually(t, "playing", func() bool { return d.count() > n && d.last().Playing })
 }
 
 func TestNoScreenNoCover(t *testing.T) {

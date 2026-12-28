@@ -85,6 +85,8 @@ func serverLine(line string) (string, bool) { return strings.CutPrefix(line, "te
 func (b *bridge) setServer(server string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.addrMu.Lock()
+	defer b.addrMu.Unlock()
 	b.server = server
 }
 
@@ -93,6 +95,8 @@ func (b *bridge) setPort(values map[string]any) {
 	p, _ := values["web_port"].(float64)
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.addrMu.Lock()
+	defer b.addrMu.Unlock()
 	b.port = int(p)
 }
 
@@ -120,8 +124,9 @@ func stepPercent(step int) int   { return int(math.Round(float64(step) * 100 / d
 type bridge struct {
 	c      *addonapi.Client
 	mac    string
-	server string // the server's host; empty until squeezelite has found one, and the device's changes stay here
-	port   int    // the server's web port; 0 is 9000
+	server string     // the server's host; empty until squeezelite has found one, and the device's changes stay here
+	port   int        // the server's web port; 0 is 9000
+	addrMu sync.Mutex // server and port are written under mu and this; address() takes only this
 
 	set    func(addonapi.VolumeSet) error
 	status func() (addonapi.DeviceState, error) // the device as it is now
@@ -154,6 +159,8 @@ func (b *bridge) switchOff() {
 	if b.server != "" {
 		b.command("power", 0)
 	}
+	b.addrMu.Lock()
+	defer b.addrMu.Unlock()
 	b.server = ""
 }
 
