@@ -513,6 +513,32 @@ func TestASlowServerDoesNotPullTheVolumeBack(t *testing.T) {
 	}
 }
 
+// A push already on its way when the server is asked, and done before the answer: the answer may be older.
+func TestAnAnswerAskedDuringAPushIsAskedAgain(t *testing.T) {
+	b, c := newTest()
+	release := make(chan struct{})
+	b.push, b.sent = queued(func(*int, *bool) { <-release })
+	b.settle, b.seen, b.lastVol, b.pushedVol, b.server = 10*time.Millisecond, true, 0.3, -1, "x"
+	b.fromDevice(addonapi.DeviceState{Volume: 0.6})
+	eventually(t, "under way", func() bool { _, pending := b.sent(); return pending })
+	var asked atomic.Int64
+	b.query = func() (int, bool, error) {
+		if asked.Add(1) > 1 {
+			return 60, false, nil
+		}
+		close(release)
+		eventually(t, "done", func() bool { _, pending := b.sent(); return !pending })
+		return 40, false, nil // read before the push arrived
+	}
+	b.fromServer(lyrionGain(40))
+	eventually(t, "asked again", func() bool { return asked.Load() == 2 })
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(c.set) != 0 {
+		t.Error("the Echo was moved: ", len(c.set))
+	}
+}
+
 func TestAPressDoesNotWaitForTheVolumeBridge(t *testing.T) {
 	f, d, p := start(t, false)
 	f.song("So What")

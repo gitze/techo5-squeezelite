@@ -227,14 +227,14 @@ func (b *bridge) pushed() (int, bool) {
 // server said may have been older than a push. mu is held.
 func (b *bridge) settleLater(gain uint32, again bool) {
 	b.settling = time.AfterFunc(b.settle, func() {
-		before, _ := b.pushed()
+		before, was := b.pushed()
 		percent, muted, err := b.query()
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		if b.off {
 			return
 		}
-		if now, pending := b.pushed(); pending || now != before {
+		if now, pending := b.pushed(); was || pending || now != before {
 			b.settleLater(gain, true) // the server has not heard the newest yet
 			return
 		}
