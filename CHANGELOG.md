@@ -4,8 +4,8 @@ Older versions: see the [releases](https://github.com/gitze/techo5-squeezelite/r
 
 ## 0.6.3
 
-The add-on is smaller: 3.6 MB less to download and store, and 7 MB less free space needed on the Echo Dot 5 (98 → 91 MB).
-Nothing changes in how it plays.
+The add-on is smaller: 3.6 MB less to download and store. On the Echo Dot 5 the install needs about 7 MB less free space (98 → 91 MB) once the catalog lists the new size.
+Nothing is meant to change in how it plays.
 
 ### Changed
 
@@ -15,7 +15,7 @@ Nothing changes in how it plays.
 
 ### Good to know
 
-- Not supported by the new client, as before in practice: HTTPS and redirects for the Lyrion web port, proxies.
+- The new client does not follow redirects, use a proxy from the environment, or speak HTTPS. Lyrion's web port is plain HTTP, so this only matters if something in front of it redirects or proxies.
 
 Playing in sync with other players is much steadier. In a sync group of four Echos at home, Lyrion made 19 corrections
 in 5 minutes with 0.6.1. With this version on three of them it made none in 20 minutes.
