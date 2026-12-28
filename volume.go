@@ -129,6 +129,7 @@ type bridge struct {
 	set    func(addonapi.VolumeSet) error
 	status func() (addonapi.DeviceState, error) // the device as it is now
 	push   func(volume *int, muting *bool)      // sets the server's volume and/or mute
+	busy   func() bool                          // a push has not reached the server yet; nil: none ever
 
 	seen      bool    // lastVol and lastMuted are the device's
 	lastVol   float64 // the device's volume, 0 to 1, in the last device.state
@@ -187,7 +188,7 @@ func newBridge(c *addonapi.Client, mac string) *bridge {
 		defer cancel()
 		return c.DeviceStatus(ctx)
 	}
-	b.push = queued(b.rpc)
+	b.push, b.busy = queued(b.rpc)
 	b.query = b.ask
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -215,8 +216,8 @@ func (b *bridge) fromServer(gain uint32) {
 		percent, muted, err := b.query()
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		if b.off {
-			return
+		if b.off || b.busy != nil && b.busy() {
+			return // or what the server says is older than what it is about to hear
 		}
 		if err != nil { // the server's web port does not answer: the gain's own volume
 			log.Print("server query: ", err)
@@ -490,20 +491,43 @@ func (b *bridge) ask() (int, bool, error) {
 	return min(max(abs(v), 0), 100), m == 1, err // a muted player has its volume negative on some servers
 }
 
-// queued runs send one after the other on its own goroutine: the caller holds mu, and a server that hangs
-// must not keep it.
-func queued(send func(*int, *bool)) func(*int, *bool) {
-	q := make(chan func(), 32)
+// queued sends on its own goroutine, so that a server that hangs does not keep mu, which the caller holds.
+// What has not gone yet is replaced by what is newer; busy is whether anything is still on its way.
+func queued(send func(*int, *bool)) (push func(*int, *bool), busy func() bool) {
+	var mu sync.Mutex
+	var vol *int
+	var mut *bool
+	sending := false
+	wake := make(chan struct{}, 1)
 	go func() {
-		for f := range q {
-			f()
+		for range wake {
+			mu.Lock()
+			v, m := vol, mut
+			vol, mut, sending = nil, nil, true
+			mu.Unlock()
+			send(v, m)
+			mu.Lock()
+			sending = false
+			mu.Unlock()
 		}
 	}()
-	return func(volume *int, muting *bool) {
-		select {
-		case q <- func() { send(volume, muting) }:
-		default:
-			log.Print("server: not answering, a volume change dropped")
+	push = func(volume *int, muting *bool) {
+		mu.Lock()
+		if volume != nil {
+			v := *volume
+			vol = &v
 		}
+		if muting != nil {
+			m := *muting
+			mut = &m
+		}
+		mu.Unlock()
+		signal(wake)
 	}
+	busy = func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return sending || vol != nil || mut != nil
+	}
+	return push, busy
 }

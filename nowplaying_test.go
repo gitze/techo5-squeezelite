@@ -462,7 +462,7 @@ func TestRestartAndSwitchDoNotWaitForAHangingServer(t *testing.T) {
 	f.mu.Unlock()
 	b := p.b
 	b.seen, b.lastVol, b.pushedVol = true, 0.2, -1
-	b.push = queued(b.rpc)
+	b.push, b.busy = queued(b.rpc)
 	t0 := time.Now()
 	b.fromDevice(addonapi.DeviceState{Volume: 0.5, SpeakerMuted: true})
 	b.player(nil)
@@ -473,6 +473,39 @@ func TestRestartAndSwitchDoNotWaitForAHangingServer(t *testing.T) {
 	b.switchOff() // tells the server itself, for at most 3 s
 	if d := time.Since(t0); d > 3500*time.Millisecond {
 		t.Error("switch off waited ", d)
+	}
+}
+
+// Four steps at the Echo to a slow server: only the last is sent after the one under way, and what the
+// server says meanwhile is older than that and does not move the Echo back.
+func TestASlowServerDoesNotPullTheVolumeBack(t *testing.T) {
+	b, c := newTest()
+	var mu sync.Mutex
+	var sent []int
+	release := make(chan struct{})
+	b.push, b.busy = queued(func(v *int, _ *bool) {
+		mu.Lock()
+		sent = append(sent, *v)
+		mu.Unlock()
+		<-release
+	})
+	b.settle = 10 * time.Millisecond
+	b.query = func() (int, bool, error) { return 40, false, nil } // the first step's echo
+	b.seen, b.lastVol, b.pushedVol, b.server = true, 0.3, -1, "x"
+	for _, v := range []float64{0.4, 0.47, 0.53, 0.6} {
+		b.fromDevice(addonapi.DeviceState{Volume: v})
+		eventually(t, "the first under way", func() bool { mu.Lock(); defer mu.Unlock(); return len(sent) == 1 })
+	}
+	n := len(c.set)
+	b.fromServer(lyrionGain(40))
+	time.Sleep(100 * time.Millisecond)
+	b.mu.Lock()
+	moved := len(c.set) - n
+	b.mu.Unlock()
+	close(release)
+	eventually(t, "the last", func() bool { mu.Lock(); defer mu.Unlock(); return len(sent) == 2 })
+	if moved != 0 || !slices.Equal(sent, []int{40, 60}) {
+		t.Error("device set ", moved, " times, sent ", sent)
 	}
 }
 

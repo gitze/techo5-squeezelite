@@ -298,6 +298,7 @@ func main() {
 						}
 						b.switchOff()
 						kill()
+						b.setServer("")                   // squeezelite may have named it again meanwhile
 						for drained := false; !drained; { // what the server said while it switched the player off
 							select {
 							case <-gains: // the bridge's goroutine reads them too
